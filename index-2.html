@@ -1,0 +1,1769 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>OBD Sandero</title>
+<meta name="claude:search" content="Web app di diagnosi OBD-II che legge in tempo reale i parametri del motore tramite un adattatore ELM327 Bluetooth LE, seriale o in modalità demo. Mostra una dashboard a riquadri personalizzabile con indicatori ad arco, barre e numeri, legge e cancella i codici errore e include un laboratorio per esplorare i parametri proprietari Renault/Dacia (servizio UDS 22). Simile a un'app scanner OBD tipo Car Scanner o Torque.">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+/* VOICE: strumento di bordo, pulito e leggibile a colpo d'occhio
+   IDEA: il cruscotto digitale dello screenshot di riferimento
+   PICTURE: la griglia di riquadri con indicatori ad arco, barre e numeri grandi
+   COLOUR and TYPE: bianco, grigio carta, un solo blu; font di sistema, cifre tabellari
+   LAYOUT: barra stato in alto, pagine a scorrimento, schede in basso */
+:root{--bg:#fff;--card:#f3f4f6;--ink:#16181c;--ink2:#3d424a;--mute:#868c95;--blue:#1d8bff;--blue2:#d6e9ff;--trk:#dfe2e7;
+--warn:#f0a020;--bad:#e5484d;--ok:#1f9d63;--line:#e7e9ed;--sheet:#fff;--shade:rgba(10,12,16,.38);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c0e11;--card:#181b20;--ink:#eef0f3;--ink2:#c8ccd2;--mute:#858c96;
+--blue:#3d9bff;--blue2:#15304f;--trk:#2a2f37;--line:#252930;--sheet:#14171b;--shade:rgba(0,0,0,.6);color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0c0e11;--card:#181b20;--ink:#eef0f3;--ink2:#c8ccd2;--mute:#858c96;--blue:#3d9bff;--blue2:#15304f;--trk:#2a2f37;
+--line:#252930;--sheet:#14171b;--shade:rgba(0,0,0,.6);color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",Roboto,"Segoe UI",system-ui,sans-serif;
+overflow-x:clip;font-variant-numeric:tabular-nums;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* barra superiore */
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 14px 6px;background:var(--bg)}
+.pill{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px 0 12px;border-radius:20px;background:var(--card);font-size:14px;font-weight:600;max-width:62%}
+.pill span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute);flex:none}
+.on .dot{background:var(--ok)}.conn .dot{background:var(--warn);animation:bl 1s infinite}.demo .dot{background:var(--blue)}
+@keyframes bl{50%{opacity:.25}}
+.acts{margin-left:auto;display:flex;gap:2px}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:var(--ink2)}
+.ib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ib.act{background:var(--blue);color:#fff}
+.view{padding:0 0 calc(84px + env(safe-area-inset-bottom))}
+.view[hidden]{display:none}
+
+/* dashboard */
+.ptitle{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 16px 8px;color:var(--mute);font-size:13px}
+.ptitle b{color:var(--ink2);font-weight:600}
+.pages{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.pages::-webkit-scrollbar{display:none}
+.page{flex:0 0 100%;scroll-snap-align:start;padding:0 12px}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;max-width:620px;margin:0 auto}
+.card{position:relative;grid-column:span 2;height:124px;border-radius:12px;background:var(--card);padding:9px 8px 8px;display:flex;flex-direction:column;
+align-items:center;overflow:hidden;transition:box-shadow .2s,background .2s}
+.card.L{grid-column:span 3;height:132px}
+.ct{font-size:12.5px;color:var(--ink2);text-align:center;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.cb{flex:1;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative}
+.val{font-weight:700;letter-spacing:-.01em;line-height:1}
+.u{font-style:normal;font-size:11.5px;color:var(--mute);margin-top:3px}
+.g{display:block}.trk{fill:none;stroke:var(--trk);stroke-linecap:round}.arc{fill:none;stroke:var(--blue);stroke-linecap:round;transition:stroke-dasharray .25s}
+.ring{width:88px;height:88px}.ring path{stroke-width:9}
+.rv{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-top:4px}
+.rv .val{font-size:20px}.rv .val.sm{font-size:16px}.sv .val.sm{font-size:16px}.big.sm{font-size:25px}.L .big.sm{font-size:30px}.rv i{font-style:normal;font-size:11px;color:var(--mute);margin-top:2px}
+.semi{width:88px;height:48px;margin-top:4px}.semi path{stroke-width:11}
+.sv{display:flex;flex-direction:column;align-items:center;margin-top:-22px}.sv .val{font-size:19px}.sv i{font-style:normal;font-size:11px;color:var(--mute);margin-top:3px}
+.bar{position:relative;width:38px;height:64px;border-radius:9px;background:var(--trk);overflow:hidden;display:grid;place-items:center}
+.bar .fill{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--blue);transition:height .3s}
+.bar .val{position:relative;font-size:16px;color:var(--ink);text-shadow:0 0 6px var(--card)}
+.big{font-size:30px}.L .big{font-size:36px}
+.txt{font-size:22px;color:var(--blue)}
+.st-spark .cb{align-items:stretch;justify-content:flex-start}
+.st-spark .val{font-size:22px;align-self:flex-end;margin-top:2px}.S.st-spark .val{font-size:20px}.st-spark .u{align-self:flex-end;margin-top:1px}
+.spk{position:absolute;left:-8px;right:-8px;bottom:-8px;height:52px;width:calc(100% + 16px)}
+.spk .ln{fill:none;stroke:var(--blue);stroke-width:1.8;vector-effect:non-scaling-stroke}.spk .fa{fill:var(--blue);opacity:.16}
+.card.na .val{color:var(--mute)}.card.na::after{content:"non supportato";position:absolute;bottom:6px;font-size:10.5px;color:var(--mute)}
+.card.hi{background:color-mix(in srgb,var(--bad) 16%,var(--card))}.card.hi .arc{stroke:var(--bad)}.card.hi .fill{background:var(--bad)}.card.hi .val{color:var(--bad)}
+.card.lo{background:color-mix(in srgb,var(--warn) 18%,var(--card))}.card.lo .arc{stroke:var(--warn)}.card.lo .fill{background:var(--warn)}
+.empty{grid-column:1/-1;border:1.5px dashed var(--trk);border-radius:12px;padding:22px 16px;text-align:center;color:var(--mute);font-size:14px}
+.empty button{color:var(--blue);font-weight:600;padding:8px}
+.dots{display:flex;justify-content:center;gap:4px;padding:12px 0 4px}
+.dots button{width:28px;height:28px;display:grid;place-items:center}
+.dots button::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--trk)}
+.dots button.on::before{background:var(--blue)}
+/* modalità modifica */
+.editing .card{box-shadow:inset 0 0 0 1.5px var(--blue2)}.editing .ct{padding:0 26px}
+.wx{position:absolute;top:3px;right:3px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--bad);font-size:20px;font-weight:600}
+.wm{position:absolute;bottom:3px;left:3px;right:3px;display:flex;justify-content:space-between}
+.wm button{width:36px;height:30px;border-radius:8px;background:var(--bg);color:var(--ink2);font-size:18px;line-height:1}
+.ebar{display:none;gap:8px;flex-wrap:wrap;justify-content:center;padding:0 12px 10px}
+.editing .ebar{display:flex}
+.chip{min-height:38px;padding:0 14px;border-radius:19px;background:var(--card);font-size:13.5px;font-weight:600;color:var(--ink2)}
+.chip.pri{background:var(--blue);color:#fff}.chip.bad{color:var(--bad)}
+
+/* schede in basso */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;justify-content:space-around;background:var(--bg);border-top:1px solid var(--line);
+padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+.tabs button{flex:1;max-width:160px;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;color:var(--mute);border-radius:10px}
+.tabs svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tabs button.on{color:var(--blue);font-weight:600}
+
+/* pagine diagnosi e laboratorio */
+.wrap{max-width:680px;margin:0 auto;padding:4px 14px 8px}
+.h1{font-size:24px;font-weight:700;margin:6px 2px 2px;letter-spacing:-.01em}
+.sub{color:var(--mute);font-size:13.5px;margin:0 2px 12px}
+.box{background:var(--card);border-radius:14px;padding:14px;margin:0 0 12px}
+.box h3{margin:0 0 4px;font-size:16px}
+.box p{margin:4px 0 10px;color:var(--ink2);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{min-height:44px;padding:0 16px;border-radius:11px;background:var(--blue);color:#fff;font-weight:600;font-size:15px}
+.btn.sec{background:var(--bg);color:var(--ink)}.sheet .btn.sec{background:var(--card)}.btn.bad{background:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px;margin:6px 0 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.mil{display:flex;align-items:center;gap:12px;font-size:15px}
+.mil .lamp{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:var(--bg)}
+.mil .lamp svg{width:26px;height:26px;fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linejoin:round}
+.mil.lit .lamp{background:#ffb02033}.mil.lit .lamp svg{stroke:#e08a00}
+.dtc{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line);align-items:baseline}
+.dtc:first-of-type{border-top:0}
+.dtc b{font-size:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.dtc span{font-size:14px;color:var(--ink2)}
+.dtc small{grid-column:2;color:var(--mute);font-size:12.5px}.dtc a{color:var(--blue)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--bg);color:var(--ink2);white-space:nowrap}
+.tag.ok{color:var(--ok)}.tag.no{color:var(--warn)}.tag.bad{color:var(--bad)}
+.mons{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 14px;font-size:14px}
+.mons div{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.note{font-size:12.5px;color:var(--mute);margin:8px 2px 0}
+.warnbox{border-left:3px solid var(--warn);padding:8px 12px;background:var(--bg);border-radius:6px;font-size:13.5px;color:var(--ink2);margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;padding:6px 6px 6px 0}
+td{padding:7px 6px 7px 0;border-top:1px solid var(--line);vertical-align:top}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;overflow-wrap:anywhere}
+.chg{background:var(--blue);color:#fff;border-radius:3px}
+.prog{height:6px;border-radius:3px;background:var(--bg);overflow:hidden;margin:10px 0 4px}.prog i{display:block;height:100%;width:0;background:var(--blue)}
+.log{max-height:300px;overflow:auto;background:var(--bg);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
+.log .tx{color:var(--blue)}.log .err{color:var(--bad)}
+.cl{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.cl:first-of-type{border-top:0}.cl div{min-width:0}.cl b{display:block}.cl small{color:var(--mute);font-size:12.5px;overflow-wrap:anywhere}
+
+/* moduli */
+label.f{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;min-height:44px;font:16px/1.3 inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+textarea{min-height:110px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 10px}
+.seg{display:flex;background:var(--bg);border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{flex:1;min-height:38px;border-radius:8px;font-size:13.5px;color:var(--ink2);padding:0 6px}
+.seg button.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;font-size:15px}
+.sw input{width:auto;min-height:0;transform:scale(1.3)}
+
+/* foglio modale */
+.shade{position:fixed;inset:0;z-index:20;background:var(--shade);display:flex;align-items:flex-end;justify-content:center}
+.shade[hidden]{display:none}
+.sheet{width:100%;max-width:640px;max-height:88vh;overflow:auto;background:var(--sheet);border-radius:18px 18px 0 0;padding:6px 16px calc(18px + env(safe-area-inset-bottom));
+animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+.sh{position:sticky;top:0;background:var(--sheet);display:flex;align-items:center;justify-content:space-between;padding:8px 0;z-index:1}
+.sh h2{font-size:18px;margin:0}
+.opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px;border-radius:12px;background:var(--card);margin:0 0 8px;min-height:60px}
+.opt svg{width:26px;height:26px;flex:none;fill:none;stroke:var(--blue);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.opt b{display:block;font-size:15px}.opt small{color:var(--mute);font-size:12.5px}
+.opt:disabled{opacity:.5}
+.plist h4{margin:14px 0 6px;font-size:13px;color:var(--mute);font-weight:600}
+.pi{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;min-height:46px;padding:8px 12px;border-radius:10px;background:var(--card);margin:0 0 5px;font-size:14.5px}
+.pi small{color:var(--mute);font-size:12px;white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--bg);
+padding:10px 16px;border-radius:12px;font-size:14px;max-width:88vw;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:.94}
+.bigv{font-size:44px;font-weight:700;text-align:center;margin:6px 0 0}
+.detail-spk{height:120px;width:100%;margin:8px 0}
+@media (min-width:760px){.grid{max-width:920px}.card{height:150px}.card.L{height:160px}.ring{width:100px;height:100px}.big{font-size:36px}.L .big{font-size:42px}}
+
+</style>
+</head>
+<body>
+<header class="top">
+  <button class="pill" id="connBtn" aria-label="Connessione"><span class="dot"></span><span id="connTxt">Collega adattatore</span></button>
+  <div class="acts">
+    <button class="ib dashonly" id="addBtn" aria-label="Aggiungi riquadro"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="ib dashonly" id="editBtn" aria-label="Modifica layout"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg></button>
+    <button class="ib" id="setBtn" aria-label="Impostazioni"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+</header>
+
+<section class="view" id="view-dash">
+  <div class="ptitle"><b id="pageName">Principale</b><span id="pageInfo"></span></div>
+  <div class="ebar" id="ebar">
+    <button class="chip" data-pg="rename">Rinomina pagina</button>
+    <button class="chip" data-pg="new">+ Nuova pagina</button>
+    <button class="chip bad" data-pg="del">Elimina pagina</button>
+    <button class="chip pri" data-pg="done">Fatto</button>
+  </div>
+  <div class="pages" id="pages"></div>
+  <div class="dots" id="dots"></div>
+</section>
+
+<section class="view" id="view-diag" hidden><div class="wrap" id="diag"></div></section>
+<section class="view" id="view-lab" hidden><div class="wrap" id="lab"></div></section>
+
+<nav class="tabs" aria-label="Sezioni">
+  <button class="on" data-view="dash"><svg viewBox="0 0 24 24"><path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4-5"/><path d="M4 19h16"/></svg>Dashboard</button>
+  <button data-view="diag"><svg viewBox="0 0 24 24"><path d="M5 9h2l1-3h8l1 3h2v7h-2v2h-3v-2H9v2H6v-2H4V9z"/><path d="M8 12.5h.01M16 12.5h.01"/></svg>Diagnosi</button>
+  <button data-view="lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></svg>Renault Lab</button>
+</nav>
+
+<div class="shade" id="shade" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+/* ============================================================
+   CORE OBD: tabella PID, DTC, formule, protocollo ELM327, trasporti
+   ============================================================ */
+
+const hex2 = n => n.toString(16).toUpperCase().padStart(2, '0');
+const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- PID standard SAE J1979 (servizio 01) ---------- */
+const PIDS = [
+  { pid: 0x04, id: 'load',      name: 'Carico motore',            unit: '%',    n: 1, f: d => d[0] / 2.55, min: 0, max: 100 },
+  { pid: 0x05, id: 'coolant',   name: 'Liquido raffreddamento',   unit: '°C',   n: 1, f: d => d[0] - 40, min: 40, max: 120, slow: 1 },
+  { pid: 0x06, id: 'stft',      name: 'Correzione breve (STFT)',  unit: '%',    n: 1, f: d => (d[0] - 128) * 100 / 128, min: -25, max: 25, dec: 1 },
+  { pid: 0x07, id: 'ltft',      name: 'Correzione lunga (LTFT)',  unit: '%',    n: 1, f: d => (d[0] - 128) * 100 / 128, min: -25, max: 25, dec: 1, slow: 1 },
+  { pid: 0x0B, id: 'map',       name: 'Pressione collettore',     unit: 'kPa',  n: 1, f: d => d[0], min: 0, max: 255 },
+  { pid: 0x0C, id: 'rpm',       name: 'Giri motore',              unit: 'giri/min', n: 2, f: d => (256 * d[0] + d[1]) / 4, min: 0, max: 6500 },
+  { pid: 0x0D, id: 'speed',     name: 'Velocità',                 unit: 'km/h', n: 1, f: d => d[0], min: 0, max: 200 },
+  { pid: 0x0E, id: 'timing',    name: 'Anticipo accensione',      unit: '°',    n: 1, f: d => d[0] / 2 - 64, min: -10, max: 50, dec: 1 },
+  { pid: 0x0F, id: 'iat',       name: 'Aria aspirata',            unit: '°C',   n: 1, f: d => d[0] - 40, min: -10, max: 80, slow: 1 },
+  { pid: 0x10, id: 'maf',       name: 'Flusso aria (MAF)',        unit: 'g/s',  n: 2, f: d => (256 * d[0] + d[1]) / 100, min: 0, max: 100, dec: 1 },
+  { pid: 0x11, id: 'throttle',  name: 'Farfalla',                 unit: '%',    n: 1, f: d => d[0] / 2.55, min: 0, max: 100, dec: 1 },
+  { pid: 0x1F, id: 'runtime',   name: 'Tempo da avviamento',      unit: 's',    n: 2, f: d => 256 * d[0] + d[1], min: 0, max: 7200, slow: 1 },
+  { pid: 0x21, id: 'mildist',   name: 'Km con spia MIL accesa',   unit: 'km',   n: 2, f: d => 256 * d[0] + d[1], min: 0, max: 1000, slow: 1 },
+  { pid: 0x23, id: 'rail',      name: 'Pressione rail',           unit: 'bar',  n: 2, f: d => (256 * d[0] + d[1]) / 10, min: 0, max: 250 },
+  { pid: 0x2F, id: 'fuel',      name: 'Livello carburante',       unit: '%',    n: 1, f: d => d[0] / 2.55, min: 0, max: 100, slow: 1 },
+  { pid: 0x31, id: 'clrdist',   name: 'Km da cancellazione DTC',  unit: 'km',   n: 2, f: d => 256 * d[0] + d[1], min: 0, max: 5000, slow: 1 },
+  { pid: 0x33, id: 'baro',      name: 'Pressione atmosferica',    unit: 'kPa',  n: 1, f: d => d[0], min: 70, max: 110, slow: 1 },
+  { pid: 0x3C, id: 'cat',       name: 'Catalizzatore',            unit: '°C',   n: 2, f: d => (256 * d[0] + d[1]) / 10 - 40, min: 0, max: 900, slow: 1 },
+  { pid: 0x42, id: 'ecuvolt',   name: 'Tensione centralina',      unit: 'V',    n: 2, f: d => (256 * d[0] + d[1]) / 1000, min: 10, max: 16, dec: 2, slow: 1 },
+  { pid: 0x43, id: 'absload',   name: 'Carico assoluto',          unit: '%',    n: 2, f: d => (256 * d[0] + d[1]) * 100 / 255, min: 0, max: 150 },
+  { pid: 0x44, id: 'lambda',    name: 'Lambda comandata',         unit: 'λ',    n: 2, f: d => (256 * d[0] + d[1]) * 2 / 65536, min: 0.7, max: 1.3, dec: 3 },
+  { pid: 0x45, id: 'relthr',    name: 'Farfalla relativa',        unit: '%',    n: 1, f: d => d[0] / 2.55, min: 0, max: 100, dec: 1 },
+  { pid: 0x46, id: 'ambient',   name: 'Temperatura esterna',      unit: '°C',   n: 1, f: d => d[0] - 40, min: -20, max: 50, slow: 1 },
+  { pid: 0x49, id: 'pedal',     name: 'Pedale acceleratore',      unit: '%',    n: 1, f: d => d[0] / 2.55, min: 0, max: 100, dec: 1 },
+  { pid: 0x4C, id: 'thrcmd',    name: 'Farfalla comandata',       unit: '%',    n: 1, f: d => d[0] / 2.55, min: 0, max: 100, dec: 1 },
+  { pid: 0x51, id: 'fueltype',  name: 'Alimentazione',            unit: '',     n: 1, f: d => d[0], enum: 'fuel', slow: 1 },
+  { pid: 0x5C, id: 'oil',       name: 'Olio motore',              unit: '°C',   n: 1, f: d => d[0] - 40, min: 40, max: 140, slow: 1 },
+  { pid: 0x5E, id: 'fuelrate',  name: 'Consumo orario (ECU)',     unit: 'L/h',  n: 2, f: d => (256 * d[0] + d[1]) / 20, min: 0, max: 30, dec: 2 },
+  { pid: 0x61, id: 'tqdemand',  name: 'Coppia richiesta',         unit: '%',    n: 1, f: d => d[0] - 125, min: 0, max: 100 },
+  { pid: 0x62, id: 'tqpct',     name: 'Coppia effettiva',         unit: '%',    n: 1, f: d => d[0] - 125, min: 0, max: 100 },
+  { pid: 0x63, id: 'tqref',     name: 'Coppia di riferimento',    unit: 'Nm',   n: 2, f: d => 256 * d[0] + d[1], min: 0, max: 400, slow: 2 },
+  { pid: 0xA4, id: 'gearecu',   name: 'Marcia (da ECU)',          unit: '',     n: 4, f: d => (d[0] & 2) ? (d[1] >> 4) : null, min: 0, max: 6, slow: 0 },
+  { pid: 0xA6, id: 'odo',       name: 'Contachilometri',          unit: 'km',   n: 4, f: d => ((d[0] * 16777216) + (d[1] << 16) + (d[2] << 8) + d[3]) / 10, min: 0, max: 999999, slow: 1 },
+];
+const PID_BY_NUM = {}; const PID_BY_ID = {};
+PIDS.forEach(p => { PID_BY_NUM[p.pid] = p; PID_BY_ID[p.id] = p; });
+/* lunghezze dati dei PID "di servizio", per poter fare il parsing delle risposte multi-PID */
+const PID_LEN = { 0x00: 4, 0x01: 4, 0x20: 4, 0x40: 4, 0x60: 4, 0x80: 4, 0xA0: 4, 0xC0: 4, 0x1C: 1 };
+PIDS.forEach(p => PID_LEN[p.pid] = p.n);
+
+const FUEL_TYPES = {
+  0: '—', 1: 'Benzina', 2: 'Metanolo', 3: 'Etanolo', 4: 'Diesel', 5: 'GPL', 6: 'Metano', 7: 'Propano', 8: 'Elettrico',
+  9: 'Benzina', 10: 'Metanolo', 11: 'Etanolo', 12: 'GPL', 13: 'Metano', 14: 'Propano', 15: 'Elettrico',
+  16: 'Elettrico+termico', 17: 'Ibrido benzina', 18: 'Ibrido etanolo', 19: 'Ibrido diesel', 20: 'Ibrido elettrico'
+};
+const isLpg = ft => ft === 5 || ft === 12 || ft === 7 || ft === 14;
+
+/* ---------- Parametri derivati (calcolati dall'app) ---------- */
+const DERIVED = [
+  { id: 'boost', name: 'Pressione turbo (relativa)', unit: 'bar', deps: ['map'], opt: ['baro'], min: -1, max: 1.5, dec: 2,
+    f: v => (v.map - (v.baro ?? 101.3)) / 100 },
+  { id: 'mafkgh', name: 'Flusso aria (MAF)', unit: 'kg/h', deps: ['maf'], min: 0, max: 400,
+    f: v => v.maf * 3.6 },
+  { id: 'tqnm', name: 'Coppia motore', unit: 'Nm', deps: ['tqpct', 'tqref'], min: 0, max: 220, dec: 0,
+    f: v => v.tqpct / 100 * v.tqref },
+  { id: 'powcv', name: 'Potenza stimata', unit: 'CV', deps: ['tqpct', 'tqref', 'rpm'], min: 0, max: 130,
+    f: v => Math.max(0, v.tqpct / 100 * v.tqref * v.rpm / 9549 * 1.3596) },
+  { id: 'fuellh', name: 'Consumo orario', unit: 'L/h', deps: [], opt: ['fuelrate', 'maf', 'fueltype', 'lambda'], min: 0, max: 20, dec: 2,
+    f: v => {
+      if (v.fuelrate != null) return v.fuelrate;
+      if (v.maf == null) return null;
+      const lpg = isLpg(v.fueltype);
+      const afr = lpg ? 15.5 : 14.7, dens = lpg ? 540 : 745; /* g/L */
+      const lam = (v.lambda && v.lambda > 0.5 && v.lambda < 1.6) ? v.lambda : 1;
+      return v.maf * 3600 / (afr * lam) / dens;
+    } },
+  { id: 'cons', name: 'Consumo istantaneo', unit: 'L/100km', deps: ['speed'], opt: ['fuelrate', 'maf', 'fueltype', 'lambda'], min: 0, max: 20, dec: 1,
+    f: v => { const lh = DERIVED_BY_ID.fuellh.f(v); if (lh == null || v.speed < 4) return null; return lh / v.speed * 100; } },
+  { id: 'gear', name: 'Marcia', unit: '', deps: ['speed', 'rpm'], opt: ['gearecu'], min: 0, max: 6,
+    f: (v, ctx) => ctx.gearCalc(v) },
+  { id: 'kmh1000', name: 'Rapporto v/giri', unit: 'km/h ×1000 giri', deps: ['speed', 'rpm'], min: 0, max: 50, dec: 1,
+    f: v => v.rpm > 500 ? v.speed / (v.rpm / 1000) : null },
+];
+const DERIVED_BY_ID = {}; DERIVED.forEach(d => DERIVED_BY_ID[d.id] = d);
+
+/* ---------- DTC ---------- */
+function decodeDTC(b1, b2) {
+  const sys = 'PCBU'[b1 >> 6];
+  return sys + ((b1 >> 4) & 3) + (b1 & 15).toString(16).toUpperCase() + hex2(b2);
+}
+const DTC_IT = {
+  P0010: 'Attuatore fasatura camme aspirazione (banco 1) – circuito', P0011: 'Fasatura camme aspirazione – anticipo eccessivo / prestazioni',
+  P0012: 'Fasatura camme aspirazione – ritardo eccessivo', P0013: 'Attuatore fasatura camme scarico (banco 1) – circuito',
+  P0014: 'Fasatura camme scarico – anticipo eccessivo / prestazioni', P0016: 'Correlazione albero motore / albero a camme',
+  P0030: 'Riscaldatore sonda lambda B1S1 – circuito', P0036: 'Riscaldatore sonda lambda B1S2 – circuito',
+  P0068: 'Correlazione MAP/MAF – posizione farfalla', P0087: 'Pressione rail / alimentazione troppo bassa', P0088: 'Pressione rail / alimentazione troppo alta',
+  P0100: 'Sensore flusso aria (MAF) – circuito', P0101: 'Sensore MAF – range/prestazioni', P0102: 'Sensore MAF – segnale basso', P0103: 'Sensore MAF – segnale alto',
+  P0105: 'Sensore pressione collettore (MAP) – circuito', P0106: 'Sensore MAP – range/prestazioni', P0107: 'Sensore MAP – segnale basso', P0108: 'Sensore MAP – segnale alto',
+  P0110: 'Sensore temperatura aria aspirata – circuito', P0111: 'Sensore temp. aria aspirata – range/prestazioni', P0112: 'Sensore temp. aria aspirata – segnale basso', P0113: 'Sensore temp. aria aspirata – segnale alto',
+  P0115: 'Sensore temperatura liquido – circuito', P0116: 'Sensore temp. liquido – range/prestazioni', P0117: 'Sensore temp. liquido – segnale basso', P0118: 'Sensore temp. liquido – segnale alto',
+  P0120: 'Sensore posizione farfalla/pedale A – circuito', P0121: 'Sensore posizione farfalla A – range/prestazioni', P0122: 'Sensore posizione farfalla A – segnale basso', P0123: 'Sensore posizione farfalla A – segnale alto',
+  P0125: 'Temperatura liquido insufficiente per il controllo in anello chiuso', P0128: 'Termostato – liquido sotto la temperatura di regolazione',
+  P0130: 'Sonda lambda B1S1 – circuito', P0131: 'Sonda lambda B1S1 – tensione bassa', P0132: 'Sonda lambda B1S1 – tensione alta', P0133: 'Sonda lambda B1S1 – risposta lenta', P0134: 'Sonda lambda B1S1 – nessuna attività', P0135: 'Riscaldatore sonda lambda B1S1 – circuito',
+  P0136: 'Sonda lambda B1S2 – circuito', P0137: 'Sonda lambda B1S2 – tensione bassa', P0138: 'Sonda lambda B1S2 – tensione alta', P0139: 'Sonda lambda B1S2 – risposta lenta', P0140: 'Sonda lambda B1S2 – nessuna attività', P0141: 'Riscaldatore sonda lambda B1S2 – circuito',
+  P0171: 'Miscela troppo magra (banco 1)', P0172: 'Miscela troppo ricca (banco 1)',
+  P0201: 'Iniettore cilindro 1 – circuito', P0202: 'Iniettore cilindro 2 – circuito', P0203: 'Iniettore cilindro 3 – circuito', P0204: 'Iniettore cilindro 4 – circuito',
+  P0219: 'Fuorigiri motore', P0221: 'Sensore posizione farfalla/pedale B – range/prestazioni',
+  P0234: 'Sovralimentazione eccessiva (overboost)', P0235: 'Sensore pressione turbo A – circuito', P0236: 'Sensore pressione turbo A – range/prestazioni', P0237: 'Sensore pressione turbo A – segnale basso', P0238: 'Sensore pressione turbo A – segnale alto',
+  P0243: 'Elettrovalvola wastegate turbo A – circuito', P0245: 'Elettrovalvola wastegate A – segnale basso', P0246: 'Elettrovalvola wastegate A – segnale alto',
+  P0299: 'Sovralimentazione insufficiente (underboost)',
+  P0300: 'Mancate accensioni casuali / multiple', P0301: 'Mancata accensione cilindro 1', P0302: 'Mancata accensione cilindro 2', P0303: 'Mancata accensione cilindro 3', P0304: 'Mancata accensione cilindro 4',
+  P0313: 'Mancata accensione con livello carburante basso',
+  P0325: 'Sensore di detonazione 1 – circuito', P0327: 'Sensore di detonazione 1 – segnale basso', P0328: 'Sensore di detonazione 1 – segnale alto',
+  P0335: 'Sensore posizione albero motore – circuito', P0336: 'Sensore posizione albero motore – range/prestazioni',
+  P0340: 'Sensore posizione albero a camme A – circuito', P0341: 'Sensore posizione albero a camme A – range/prestazioni', P0365: 'Sensore posizione albero a camme B – circuito',
+  P0351: 'Bobina di accensione A – circuito', P0352: 'Bobina di accensione B – circuito', P0353: 'Bobina di accensione C – circuito',
+  P0420: 'Efficienza catalizzatore sotto soglia (banco 1)',
+  P0440: 'Sistema evaporativo (EVAP) – malfunzionamento', P0441: 'EVAP – flusso di spurgo non corretto', P0442: 'EVAP – piccola perdita', P0443: 'Valvola spurgo EVAP – circuito', P0455: 'EVAP – perdita grande', P0456: 'EVAP – perdita molto piccola',
+  P0480: 'Ventola raffreddamento 1 – circuito di comando',
+  P0500: 'Sensore velocità veicolo', P0504: 'Correlazione interruttori freno A/B', P0506: 'Regime di minimo più basso del previsto', P0507: 'Regime di minimo più alto del previsto',
+  P0560: 'Tensione di sistema', P0562: 'Tensione di sistema bassa', P0563: 'Tensione di sistema alta', P0571: 'Interruttore freno A – circuito',
+  P0600: 'Collegamento seriale / CAN', P0601: 'Centralina – errore checksum memoria', P0602: 'Centralina – errore di programmazione', P0603: 'Centralina – errore memoria KAM',
+  P0604: 'Centralina – errore RAM', P0605: 'Centralina – errore ROM', P0606: 'Centralina – errore processore',
+  P0627: 'Pompa carburante – circuito di comando', P0638: 'Attuatore farfalla – range/prestazioni', P0641: 'Tensione di riferimento sensori A – circuito', P0651: 'Tensione di riferimento sensori B – circuito',
+  P0685: 'Relè alimentazione centralina – circuito', P0700: 'Sistema di controllo cambio (richiesta MIL)',
+  P2100: 'Motore attuatore farfalla – circuito', P2101: 'Motore attuatore farfalla – range/prestazioni', P2135: 'Correlazione sensori posizione farfalla A/B', P2138: 'Correlazione sensori posizione pedale D/E',
+  P2187: 'Miscela troppo magra al minimo', P2188: 'Miscela troppo ricca al minimo', P2195: 'Sonda lambda B1S1 bloccata su magro', P2196: 'Sonda lambda B1S1 bloccata su ricco',
+  P2261: 'Valvola bypass turbo – meccanica', P2263: 'Sistema sovralimentazione – prestazioni', P2270: 'Sonda lambda B1S2 bloccata su magro', P2271: 'Sonda lambda B1S2 bloccata su ricco',
+  U0001: 'Bus CAN alta velocità', U0100: 'Comunicazione persa con centralina motore', U0101: 'Comunicazione persa con centralina cambio',
+  U0121: 'Comunicazione persa con ABS', U0140: 'Comunicazione persa con BCM / UCH', U0151: 'Comunicazione persa con modulo airbag', U0155: 'Comunicazione persa con quadro strumenti'
+};
+function describeDTC(code) {
+  const base = code.slice(0, 5);
+  if (DTC_IT[base]) return DTC_IT[base];
+  const sys = { P: 'Motore/trasmissione', C: 'Telaio', B: 'Carrozzeria', U: 'Rete di comunicazione' }[code[0]];
+  if (code[1] === '1' || (code[0] !== 'P' && code[1] === '2')) return sys + ' – codice specifico del costruttore';
+  const sub = { 0: 'dosaggio aria/carburante', 1: 'dosaggio aria/carburante', 2: 'dosaggio aria/carburante (iniettori)', 3: 'accensione / mancate accensioni',
+    4: 'controllo emissioni', 5: 'velocità / minimo', 6: 'centralina / uscite', 7: 'cambio', 8: 'cambio', 9: 'cambio', A: 'sistemi ibridi', B: 'sistemi ibridi', C: 'sistemi ibridi' }[code[2]];
+  return code[0] === 'P' && sub ? 'Codice generico: ' + sub : sys + ' – codice generico';
+}
+
+/* ---------- Formule dei PID personalizzati (stile Torque: A,B,C… = byte di risposta) ---------- */
+const FORMULA_FUNCS = { MIN: 'Math.min', MAX: 'Math.max', ABS: 'Math.abs', ROUND: 'Math.round', FLOOR: 'Math.floor',
+  BIT: '((x,n)=>(x>>n)&1)', S8: '(x=>x>127?x-256:x)', S16: '((a,b)=>{const v=a*256+b;return v>32767?v-65536:v})', U16: '((a,b)=>a*256+b)' };
+function compileFormula(src) {
+  const s = String(src || '').toUpperCase().replace(/\s+/g, '');
+  if (!s) throw new Error('Formula vuota');
+  if (!/^[A-Z0-9.+\-*/%(),&|<>^]+$/.test(s)) throw new Error('Caratteri non ammessi');
+  let out = '', i = 0;
+  while (i < s.length) {
+    const m = /^[A-Z]+[0-9]*/.exec(s.slice(i));
+    if (m) {
+      const w = m[0];
+      if (FORMULA_FUNCS[w]) out += FORMULA_FUNCS[w];
+      else if (/^[A-Z]$/.test(w)) out += `(v[${w.charCodeAt(0) - 65}]??0)`;
+      else if (/^A[A-Z]$/.test(w)) out += `(v[${26 + w.charCodeAt(1) - 65}]??0)`;
+      else throw new Error('Simbolo sconosciuto: ' + w);
+      i += w.length; continue;
+    }
+    out += s[i++];
+  }
+  const fn = new Function('v', '"use strict";return (' + out + ');');
+  fn([1, 2, 3, 4]); /* test di sintassi */
+  return fn;
+}
+
+/* ---------- Centraline Renault/Dacia (indirizzi CAN tipici, da verificare sulla singola auto) ---------- */
+const RENAULT_ECUS = [
+  { tx: '7E0', rx: '7E8', name: 'Iniezione (motore)' },
+  { tx: '7E1', rx: '7E9', name: 'Cambio automatico' },
+  { tx: '740', rx: '760', name: 'ABS / ESP' },
+  { tx: '742', rx: '762', name: 'Servosterzo' },
+  { tx: '743', rx: '763', name: 'Quadro strumenti' },
+  { tx: '744', rx: '764', name: 'Climatizzazione' },
+  { tx: '745', rx: '765', name: 'UCH / BCM (carrozzeria)' },
+  { tx: '752', rx: '772', name: 'Airbag' },
+];
+const UDS_IDS = [
+  { did: 0xF190, name: 'VIN', ascii: 1 }, { did: 0xF187, name: 'Codice ricambio', ascii: 1 },
+  { did: 0xF18C, name: 'Numero di serie', ascii: 1 }, { did: 0xF191, name: 'Versione hardware', ascii: 1 },
+  { did: 0xF195, name: 'Versione software', ascii: 1 }, { did: 0xF18A, name: 'Fornitore', ascii: 1 },
+];
+const NRC = { 0x10: 'rifiuto generico', 0x11: 'servizio non supportato', 0x12: 'sotto-funzione non supportata', 0x13: 'lunghezza errata',
+  0x14: 'risposta troppo lunga', 0x22: 'condizioni non corrette', 0x24: 'sequenza errata', 0x31: 'DID non supportato',
+  0x33: 'accesso negato (sicurezza)', 0x78: 'risposta in attesa', 0x7E: 'non supportato in questa sessione', 0x7F: 'servizio non supportato in questa sessione' };
+
+/* Servizi bloccati nel terminale: niente scritture, routine, reset, sicurezza, programmazione */
+const BLOCKED_SID = new Set([0x04, 0x11, 0x14, 0x27, 0x28, 0x2E, 0x2F, 0x30, 0x31, 0x34, 0x35, 0x36, 0x37, 0x38, 0x3B, 0x3D, 0x83, 0x84, 0x85, 0x86, 0x87]);
+function terminalCheck(cmd) {
+  const c = cmd.toUpperCase().replace(/\s+/g, '');
+  if (!c) return 'Comando vuoto';
+  if (c.startsWith('AT')) {
+    if (/^AT(MA|MR|MT|PP|BRD|BRT|WS|FE|CS|KW|Z|SP|TP|E1|L1|S1|H0)/.test(c) || c === 'ATD')
+      return 'Comando AT non consentito qui (reset, protocollo, formato risposte o scrittura parametri dell\'adattatore): usa le impostazioni o riconnetti';
+    return null;
+  }
+  if (c.startsWith('ST')) return 'Comandi ST non consentiti';
+  if (!/^[0-9A-F]+$/.test(c) || c.length % 2) return 'Richiesta OBD non valida (servono coppie esadecimali)';
+  const sid = parseInt(c.slice(0, 2), 16);
+  if (BLOCKED_SID.has(sid)) return 'Servizio 0x' + hex2(sid) + ' bloccato: questa app fa solo letture (la cancellazione DTC è nella scheda Diagnosi)';
+  if (sid === 0x10 && !/^10(01|03|C0)$/.test(c)) return 'Sessione diagnostica non consentita (ammesse 1001, 1003, 10C0)';
+  return null;
+}
+
+/* ============================================================
+   Protocollo ELM327
+   ============================================================ */
+class ELM {
+  constructor(transport, log) {
+    this.t = transport; this.buf = ''; this.waiter = null; this.queue = Promise.resolve();
+    this.log = log || (() => {}); this.idLen = 3; this.isCan = true; this.version = ''; this.protocol = '';
+    this.supported = new Set(); this.multi = 6; this.defHeader = '7E0'; this.curHeader = null; this.curRx = null;
+    transport.onData = s => this._onData(s);
+  }
+  _onData(s) {
+    this.buf += s;
+    const i = this.buf.indexOf('>');
+    if (i >= 0) {
+      const resp = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1);
+      const w = this.waiter; this.waiter = null;
+      if (w) { clearTimeout(w.to); w.res(resp); }
+      else if (this.staleRes) { this.staleRes(); this.staleRes = null; } /* prompt in ritardo di un comando scaduto */
+    }
+  }
+  /* invia un comando e restituisce le righe di risposta pulite */
+  cmd(c, timeout = 3000) {
+    const run = () => (this.stale || Promise.resolve()).then(() => new Promise((res, rej) => {
+      this.stale = null; this.buf = '';
+      const to = setTimeout(() => {
+        this.waiter = null;
+        /* l'adattatore potrebbe rispondere in ritardo: il prossimo comando aspetta il suo prompt (max 1,5 s) */
+        this.stale = new Promise(r => { this.staleRes = r; setTimeout(r, 1500); });
+        rej(new Error('Nessuna risposta a ' + c));
+      }, timeout);
+      this.waiter = { res, to };
+      this.log('tx', c);
+      Promise.resolve(this.t.write(c + '\r')).catch(e => { clearTimeout(to); this.waiter = null; rej(e); });
+    })).then(raw => {
+      const lines = raw.replace(/\0/g, '').split(/[\r\n]+/).map(l => l.trim())
+        .filter(l => l && l !== c && !/^SEARCHING/.test(l) && !/^BUS INIT/.test(l));
+      this.log('rx', lines.join(' | ') || '(vuoto)');
+      return lines;
+    });
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+  async at(c, timeout) { try { return await this.cmd(c, timeout); } catch (e) { this.log('err', e.message); return ['?']; } }
+
+  async init(opts = {}, status = () => {}) {
+    status('Reset adattatore…');
+    let r = await this.at('ATZ', 4000);
+    if (r[0] === '?') { await sleep(600); r = await this.at('ATI', 3000); }
+    if (r[0] === '?') { await sleep(600); r = await this.at('ATZ', 6000); }
+    if (r[0] === '?') throw Object.assign(new Error('L\'adattatore non risponde ai comandi AT: il problema è nella comunicazione Bluetooth, non nell\'auto.'), { side: 'adapter' });
+    this.version = (r.find(l => /ELM|STN|OBD|v\d/i.test(l)) || r[0] || '').trim();
+    await sleep(200);
+    for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH1', opts.fast ? 'ATAT2' : 'ATAT1']) await this.at(c);
+    const dev = await this.at('AT@1'); this.device = dev[0] && dev[0] !== '?' ? dev[0] : '';
+    this.defHeader = opts.header || '7E0';
+    const proto = opts.protocol || '6';
+    const tryProto = async (p, h) => {
+      status('Prova protocollo ' + (p === '0' ? 'automatico' : 'CAN 11/500') + ' · ' + h + '…');
+      await this.at('ATSP' + p);
+      await this.at('ATSH' + h);
+      const lines = await this.cmd('0100', p === '0' ? 15000 : 6000).catch(e => [e.message]);
+      const ok = lines.some(l => /^[0-9A-F]{6,}$/.test(l.replace(/\s/g, '')) && /41\s*00/.test(l));
+      if (!ok) this.log('err', 'Protocollo ' + p + ' header ' + h + ': ' + (lines.join(' | ') || 'risposta vuota'));
+      return ok;
+    };
+    const attempts = [[proto, this.defHeader]];
+    if (this.defHeader !== '7DF') attempts.push([proto, '7DF']);
+    if (proto !== '0') attempts.push(['0', '7DF']);
+    let ok = false;
+    for (const [p, h] of attempts) {
+      if (await tryProto(p, h)) { ok = true; if (h !== this.defHeader) { this.log('info', 'La centralina risponde solo con header ' + h + ': lo uso come predefinito'); this.defHeader = h; } break; }
+    }
+    if (!ok) throw Object.assign(new Error('L\'adattatore risponde (' + (this.version || 'ELM327') + ') ma l\'auto no. Quadro acceso o motore avviato?'), { side: 'car' });
+    const dpn = (await this.at('ATDPN'))[0] || '';
+    const pn = dpn.replace(/^A/, '');
+    this.protocolNum = pn;
+    this.isCan = /^[6-9AB]$/.test(pn);
+    this.idLen = /^[79]$/.test(pn) || pn === 'B' ? 8 : 3;
+    this.protocol = ({ 1: 'J1850 PWM', 2: 'J1850 VPW', 3: 'ISO 9141-2', 4: 'KWP2000 5 baud', 5: 'KWP2000 veloce', 6: 'CAN 11 bit 500k',
+      7: 'CAN 29 bit 500k', 8: 'CAN 11 bit 250k', 9: 'CAN 29 bit 250k', A: 'J1939', B: 'CAN utente' })[pn] || ('Protocollo ' + pn);
+    if (!this.isCan) { await this.at('ATH0'); }
+    this.curHeader = this.defHeader; this.curRx = null;
+    status('Lettura PID supportati…');
+    await this.readSupported();
+    /* verifica supporto richieste multi-PID */
+    this.multi = 1;
+    const probe = [0x0C, 0x0D, 0x05].filter(p => this.supported.has(p));
+    if (probe.length >= 2) {
+      const res = await this.readPidsRaw(probe).catch(() => ({}));
+      if (probe.every(p => res[p])) this.multi = 6;
+    }
+    return { version: this.version, protocol: this.protocol };
+  }
+
+  /* --- parsing risposte: righe → messaggi riassemblati per header (ISO-TP) --- */
+  parse(lines) {
+    const err = lines.find(l => /NO DATA|UNABLE|CAN ERROR|BUS ERROR|BUS BUSY|STOPPED|FB ERROR|DATA ERROR|BUFFER FULL|^\?$|ERR\d/.test(l));
+    const frames = [];
+    for (let l of lines) {
+      l = l.replace(/\s+/g, '');
+      if (!/^[0-9A-F]+$/.test(l)) continue;
+      if (!this.isCan) { frames.push({ h: 'K', b: hexToBytes(l) }); continue; }
+      if (l.length < this.idLen + 2) continue;
+      frames.push({ h: l.slice(0, this.idLen), b: hexToBytes(l.slice(this.idLen)) });
+    }
+    if (!this.isCan) return { msgs: frames.length ? [{ h: 'K', data: frames.flatMap(f => f.b) }] : [], err };
+    const by = new Map();
+    for (const f of frames) {
+      const t = f.b[0] >> 4;
+      let st = by.get(f.h);
+      if (t === 0) { const n = f.b[0] & 15; if (n) pushMsg(by, f.h, f.b.slice(1, 1 + n)); }
+      else if (t === 1) { const len = ((f.b[0] & 15) << 8) | f.b[1]; by.set(f.h + '~', { len, data: f.b.slice(2) }); }
+      else if (t === 2) { st = by.get(f.h + '~'); if (st) st.data.push(...f.b.slice(1)); }
+    }
+    for (const [k, v] of [...by]) if (k.endsWith('~')) { pushMsg(by, k.slice(0, -1), v.data.slice(0, v.len)); by.delete(k); }
+    const msgs = [];
+    for (const [h, list] of by) for (const d of list) msgs.push({ h, data: d });
+    return { msgs, err };
+    function pushMsg(map, h, d) { if (!map.has(h)) map.set(h, []); map.get(h).push(d); }
+  }
+
+  async request(hex, timeout = 3000) {
+    const lines = await this.cmd(hex, timeout);
+    const r = this.parse(lines);
+    /* scarta le risposte "in attesa" (7F xx 78) se poi arriva quella vera */
+    r.msgs = r.msgs.filter(m => !(m.data[0] === 0x7F && m.data[2] === 0x78) || r.msgs.length === 1);
+    r.lines = lines;
+    return r;
+  }
+
+  async readSupported() {
+    this.supported = new Set();
+    for (let base = 0; base <= 0xC0; base += 0x20) {
+      if (base && !this.supported.has(base)) break;
+      const r = await this.request('01' + hex2(base), 6000).catch(() => null);
+      const m = r && r.msgs.find(m => m.data[0] === 0x41 && m.data[1] === base);
+      if (!m) break;
+      const bits = m.data.slice(2, 6);
+      for (let i = 0; i < 32; i++) if (bits[i >> 3] & (0x80 >> (i & 7))) this.supported.add(base + i + 1);
+    }
+    return this.supported;
+  }
+
+  /* legge uno o più PID del servizio 01 in una sola richiesta; ritorna {pid: [byte…]} */
+  async readPidsRaw(pids) {
+    const r = await this.request('01' + pids.map(hex2).join(''), 2500);
+    const out = {};
+    for (const m of r.msgs) {
+      const d = m.data; if (d[0] !== 0x41) continue;
+      let i = 1;
+      while (i < d.length) {
+        const pid = d[i], n = PID_LEN[pid];
+        if (n == null || i + 1 + n > d.length) break;
+        if (!out[pid]) out[pid] = d.slice(i + 1, i + 1 + n);
+        i += 1 + n;
+      }
+    }
+    return out;
+  }
+  async readPids(pids) {
+    const out = {};
+    for (let i = 0; i < pids.length; i += this.multi) Object.assign(out, await this.readPidsRaw(pids.slice(i, i + this.multi)));
+    return out;
+  }
+
+  async readDTC(mode) {
+    const r = await this.request(mode, 5000);
+    const codes = [];
+    for (const m of r.msgs) {
+      const d = m.data; if (d[0] !== parseInt(mode, 16) + 0x40) continue;
+      const start = this.isCan ? 2 : 1;
+      for (let i = start; i + 1 < d.length; i += 2) {
+        if (!d[i] && !d[i + 1]) continue;
+        const c = decodeDTC(d[i], d[i + 1]);
+        if (!codes.some(x => x.code === c)) codes.push({ code: c, ecu: m.h });
+      }
+    }
+    return { codes, err: r.err && !/NO DATA/.test(r.err) ? r.err : null };
+  }
+  async clearDTC() {
+    const r = await this.request('04', 8000);
+    const pos = r.msgs.some(m => m.data[0] === 0x44);
+    const neg = r.msgs.find(m => m.data[0] === 0x7F);
+    return { ok: pos, nrc: neg ? neg.data[2] : null, err: r.err };
+  }
+  async readMonitor() {
+    const r = await this.readPidsRaw([0x01]).catch(() => ({}));
+    return r[1] || null;
+  }
+  async readVIN() {
+    const r = await this.request('0902', 5000).catch(() => null);
+    const m = r && r.msgs.find(m => m.data[0] === 0x49 && m.data[1] === 0x02);
+    if (!m) return null;
+    const txt = String.fromCharCode(...m.data.slice(2).filter(b => b >= 0x30 && b <= 0x5A));
+    return txt.slice(-17) || null;
+  }
+  async voltage() {
+    const r = await this.at('ATRV', 1500);
+    const v = parseFloat((r[0] || '').replace(/[^0-9.]/g, ''));
+    return isNaN(v) ? null : v;
+  }
+  /* seleziona la centralina di destinazione (header TX e filtro RX) */
+  async setEcu(tx, rx) {
+    tx = tx || this.defHeader;
+    const nrx = rx && !/^7E[89A-F]$/.test(rx) ? rx : null;
+    if (this.curHeader === tx && this.curRx === nrx) return;
+    if (this.curHeader !== tx) await this.at('ATSH' + tx);
+    if (nrx) {
+      await this.at('ATCRA' + rx);
+      await this.at('ATFCSH' + tx); await this.at('ATFCSD300000'); await this.at('ATFCSM1');
+    } else if (this.curRx) {
+      await this.at('ATCRA'); await this.at('ATFCSM0');
+    }
+    this.curHeader = tx; this.curRx = nrx;
+  }
+  async home() { await this.setEcu(this.defHeader, null); }
+  /* richiesta UDS/KWP a una centralina: ritorna {ok, data, nrc, err} */
+  async uds(tx, rx, hex, timeout = 2500) {
+    await this.setEcu(tx, rx);
+    const r = await this.request(hex, timeout);
+    const sid = parseInt(hex.slice(0, 2), 16);
+    const msgs = rx ? r.msgs.filter(m => m.h.toUpperCase().endsWith(rx.toUpperCase()) || m.h === 'K') : r.msgs;
+    const pos = msgs.find(m => m.data[0] === sid + 0x40);
+    if (pos) return { ok: true, data: pos.data, h: pos.h };
+    const neg = msgs.find(m => m.data[0] === 0x7F && m.data[1] === sid);
+    if (neg) return { ok: false, nrc: neg.data[2], h: neg.h };
+    return { ok: false, err: r.err || 'nessuna risposta' };
+  }
+}
+function hexToBytes(h) { const a = []; for (let i = 0; i + 1 < h.length; i += 2) a.push(parseInt(h.substr(i, 2), 16)); return a; }
+
+/* ============================================================
+   Trasporti
+   ============================================================ */
+const BLE_SERVICES = [
+  0xfff0, 0xffe0, 0x18f0, 0xffb0, 0xfee7,
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2',  /* vari adattatori BLE 4.0 */
+  '49535343-fe7d-4ae5-8fa9-9fafd205e455',  /* Microchip/ISSC transparent UART */
+  '6e400001-b5a3-f393-e0a9-e50e24dcca9e',  /* Nordic UART */
+  '0000ae30-0000-1000-8000-00805f9b34fb'
+];
+const shortUuid = u => { u = String(u).toLowerCase(); return /^0000[0-9a-f]{4}-0000-1000-8000-00805f9b34fb$/.test(u) ? u.slice(4, 8) : u; };
+const propStr = c => ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => c.properties[k])
+  .map(k => ({ read: 'R', write: 'W', writeWithoutResponse: 'Wnr', notify: 'N', indicate: 'I' })[k]).join(',');
+class BleTransport {
+  constructor(extraUuid, log) {
+    this.extra = extraUuid; this.log = log || (() => {}); this.onData = null; this.onClose = null;
+    this.dec = new TextDecoder(); this.listening = new Set(); this.active = null;
+  }
+  static available() { return typeof navigator !== 'undefined' && !!navigator.bluetooth; }
+  async connect() {
+    const services = BLE_SERVICES.slice();
+    if (this.extra) services.unshift(this.extra.trim().toLowerCase());
+    this.dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: services });
+    this.name = this.dev.name || 'Adattatore BLE';
+    this.dev.addEventListener('gattserverdisconnected', () => { this.log('err', 'Bluetooth disconnesso'); this.onClose && this.onClose(); });
+    this.log('info', 'Dispositivo scelto: ' + this.name);
+    const server = await this.dev.gatt.connect();
+    this.log('info', 'GATT connesso');
+    /* raccoglie tutte le coppie (ricezione notify, trasmissione write) dei servizi seriali noti */
+    const cands = [];
+    for (const uuid of services) {
+      let sv, chars;
+      try { sv = await server.getPrimaryService(uuid); chars = await sv.getCharacteristics(); } catch (e) { continue; }
+      this.log('info', 'Servizio ' + shortUuid(sv.uuid) + ': ' + (chars.map(c => shortUuid(c.uuid) + ' [' + propStr(c) + ']').join(' · ') || 'nessuna caratteristica'));
+      const rxs = chars.filter(c => c.properties.notify || c.properties.indicate);
+      const nOf = c => (c.properties.notify || c.properties.indicate) ? 1 : 0;
+      const txs = chars.filter(c => c.properties.write || c.properties.writeWithoutResponse).sort((x, y) => nOf(x) - nOf(y));
+      for (const rx of rxs) for (const tx of txs) cands.push({ rx, tx });
+    }
+    if (!cands.length) throw new Error('Sull\'adattatore non ho trovato nessun servizio seriale Bluetooth noto. Copia il registro e mandamelo, oppure inserisci l\'UUID del servizio nelle impostazioni.');
+    /* prova ogni coppia e ogni modo di scrittura finché l'adattatore risponde ad ATI */
+    for (const c of cands) {
+      const modes = [];
+      if (c.tx.properties.writeWithoutResponse) modes.push('nr');
+      if (c.tx.properties.write) modes.push('wr');
+      for (const m of modes) if (await this.probe(c, m)) {
+        this.rx = c.rx; this.tx = c.tx; this.mode = m; this.active = c.rx;
+        this.log('info', 'Canale scelto: ricezione ' + shortUuid(c.rx.uuid) + ', trasmissione ' + shortUuid(c.tx.uuid) + (m === 'nr' ? ' (senza conferma)' : ' (con conferma)'));
+        return;
+      }
+    }
+    throw new Error('L\'adattatore è collegato via Bluetooth ma non risponde ai comandi su nessun canale. Chiudi le altre app OBD (l\'adattatore accetta una sola connessione), stacca e riattacca l\'adattatore e riprova.');
+  }
+  async listen(rx) {
+    if (this.listening.has(rx)) return;
+    await rx.startNotifications();
+    rx.addEventListener('characteristicvaluechanged', e => { if (this.active === rx) this.recv(e.target.value); });
+    this.listening.add(rx);
+  }
+  recv(v) {
+    if (!v) return;
+    const bytes = v instanceof DataView ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v.buffer || v);
+    const txt = this.dec.decode(bytes);
+    if (this.onData) this.onData(txt);
+  }
+  async probe(c, m) {
+    const tag = shortUuid(c.rx.uuid) + '→' + shortUuid(c.tx.uuid) + (m === 'nr' ? ' nr' : ' wr');
+    try { await this.listen(c.rx); } catch (e) { this.log('err', 'Notifiche non attivabili su ' + shortUuid(c.rx.uuid) + ': ' + e.message); return false; }
+    let got = '';
+    const prev = this.onData; this.onData = t => { got += t; };
+    this.active = c.rx;
+    try {
+      await this.rawWrite(c.tx, m, '\r');
+      await sleep(250);
+      got = '';
+      await this.rawWrite(c.tx, m, 'ATI\r');
+    } catch (e) { this.onData = prev; this.active = null; this.log('err', 'Prova ' + tag + ': scrittura rifiutata (' + e.message + ')'); return false; }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2000 && !got.includes('>')) await sleep(40);
+    if (got && !got.includes('>')) await sleep(400);
+    this.onData = prev; this.active = null;
+    this.log('info', 'Prova ' + tag + ': ' + (got.replace(/[\r\n>]+/g, ' ').trim() || 'nessuna risposta'));
+    return got.trim().length > 0;
+  }
+  async rawWrite(tx, m, str) {
+    const data = new TextEncoder().encode(str);
+    for (let i = 0; i < data.length; i += 20) {
+      const ch = data.slice(i, i + 20);
+      if (m === 'nr') { if (tx.writeValueWithoutResponse) await tx.writeValueWithoutResponse(ch); else await tx.writeValue(ch); }
+      else { if (tx.writeValueWithResponse) await tx.writeValueWithResponse(ch); else await tx.writeValue(ch); }
+    }
+  }
+  write(str) { return this.rawWrite(this.tx, this.mode, str); }
+  async close() { this.active = null; try { this.dev && this.dev.gatt.connected && this.dev.gatt.disconnect(); } catch (e) {} }
+}
+class SerialTransport {
+  constructor(baud) { this.baud = baud || 38400; this.onData = null; this.onClose = null; }
+  static available() { return typeof navigator !== 'undefined' && !!navigator.serial; }
+  async connect() {
+    this.port = await navigator.serial.requestPort();
+    await this.port.open({ baudRate: this.baud });
+    this.writer = this.port.writable.getWriter();
+    this.reader = this.port.readable.getReader();
+    this.name = 'Porta seriale';
+    const dec = new TextDecoder();
+    (async () => {
+      try { for (;;) { const { value, done } = await this.reader.read(); if (done) break; this.onData && this.onData(dec.decode(value)); } }
+      catch (e) {}
+      this.onClose && this.onClose();
+    })();
+  }
+  async write(str) { await this.writer.write(new TextEncoder().encode(str)); }
+  async close() { try { await this.reader.cancel(); this.reader.releaseLock(); this.writer.releaseLock(); await this.port.close(); } catch (e) {} }
+}
+class DemoTransport {
+  constructor() { this.onData = null; this.onClose = null; this.sim = new SimECU(); this.name = 'Simulatore'; }
+  async connect() { await sleep(300); }
+  write(str) {
+    const cmd = str.replace(/\r/g, '').trim();
+    const out = this.sim.handle(cmd);
+    setTimeout(() => this.onData && this.onData(out + '\r\r>'), 18 + Math.random() * 20);
+  }
+  async close() {}
+}
+
+/* ============================================================
+   SIMULATORE ECU (modalità demo): risponde come un ELM327 collegato
+   a una Sandero 1.2 Eco-G simulata. Tutti i dati sono inventati.
+   ============================================================ */
+class SimECU {
+  constructor() {
+    this.t0 = Date.now(); this.h = true; this.s = false; this.header = '7DF'; this.cra = null;
+    this.stored = [[0x04, 0x56]]; this.pending = [[0x01, 0x71]]; this.odo = 12486.4; this.lastT = 0; this.speed = 0; this.gear = 0;
+    this.coolant = 18; this.oil = 17; this.cat = 25; this.fuel = 158; this.st = {};
+    this.vin = 'DEMO0SANDER0ECOG1';
+    this.ecus = {
+      '7E0': { rx: '7E8', ids: { 0xF187: '237101234R', 0xF18C: 'DEMO-INJ-001', 0xF191: 'HW 1.0', 0xF195: 'SW DEMO 01', 0xF18A: 'DEMO' }, dtc: [] },
+      '740': { rx: '760', ids: { 0xF187: '476600001R', 0xF195: 'ABS DEMO' }, dtc: [] },
+      '742': { rx: '762', ids: { 0xF187: '488100002R' }, dtc: [] },
+      '743': { rx: '763', ids: { 0xF187: '248100003R', 0xF195: 'TDB DEMO' }, dtc: [[0xC1, 0x40, 0x00, 0x08]] },
+      '745': { rx: '765', ids: { 0xF187: '284B10004R' }, dtc: [[0x90, 0x12, 0x13, 0x09]] },
+      '752': { rx: '772', ids: { 0xF187: '985100005R' }, dtc: [] },
+    };
+    this.supported = [0x01, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x1C, 0x1F, 0x20, 0x21, 0x2F, 0x31, 0x33,
+      0x3C, 0x40, 0x42, 0x43, 0x44, 0x45, 0x46, 0x49, 0x4C, 0x51, 0x5C, 0x60, 0x61, 0x62, 0x63, 0x80, 0xA0, 0xA6];
+  }
+  /* --- fisica di un giro tipo (ciclo di 100 s) --- */
+  step() {
+    const now = (Date.now() - this.t0) / 1000, dt = Math.min(1, now - this.lastT); this.lastT = now;
+    const c = now % 100;
+    let target, thr;
+    if (c < 8) { target = 0; thr = 0; }
+    else if (c < 30) { target = 52; thr = 45; }
+    else if (c < 42) { target = 50; thr = 14; }
+    else if (c < 62) { target = 112; thr = 75; }
+    else if (c < 78) { target = 110; thr = 22; }
+    else { target = 0; thr = 0; }
+    const acc = target > this.speed ? Math.min(target - this.speed, 3.2 + thr / 25) : -Math.min(this.speed - target, 4.5);
+    this.speed = Math.max(0, this.speed + acc * dt * 1.6);
+    const ratios = [0, 7.6, 13.6, 20.2, 27.1, 33.8, 40.5];
+    const up = [0, 18, 32, 48, 66, 85, 999];
+    let g = 1; while (g < 6 && this.speed > up[g]) g++;
+    if (this.speed < 3) g = 0;
+    this.gear = g;
+    const rpm = g ? Math.max(1000, this.speed / ratios[g] * 1000) : (this.coolant < 50 ? 1050 : 820);
+    const accel = acc > 0.5 && g > 0;
+    const throttle = g ? (accel ? 20 + thr * 0.7 : 6 + thr * 0.25) : 3.5;
+    const map = g ? (accel ? 95 + thr * 1.1 : 45 + thr * 0.6) : 33;
+    const maf = 1.199 * (rpm / 120) * (map / 101.3) * 1.18 * 0.88;
+    this.coolant = Math.min(89 + Math.sin(now / 9), this.coolant + dt * 0.55);
+    this.oil = Math.min(96 + Math.sin(now / 15) * 2, this.oil + dt * 0.33);
+    this.cat = this.cat + (300 + map * 3.5 - this.cat) * dt * 0.06;
+    this.odo += this.speed * dt / 3600;
+    const lpg = this.coolant > 35;
+    const tq = g ? Math.max(5, Math.min(98, (map - 30) / 1.6)) : 8;
+    this.st = { rpm, speed: this.speed, throttle, map, maf, tq, lpg, accel, g, now,
+      stft: 128 + Math.round(Math.sin(now * 1.7) * 6), lambda: accel && thr > 60 ? 0.92 : 1.0 };
+  }
+  pidBytes(pid) {
+    const s = this.st, w = v => { v = Math.max(0, Math.min(65535, Math.round(v))); return [v >> 8, v & 255]; };
+    const b = v => [Math.max(0, Math.min(255, Math.round(v)))];
+    switch (pid) {
+      case 0x01: return [this.stored.length ? 0x80 | this.stored.length : this.stored.length, 0x07, 0x65, 0x04];
+      case 0x04: return b(s.tq * 2.2 + 18);
+      case 0x05: return b(this.coolant + 40);
+      case 0x06: return b(s.stft);
+      case 0x07: return b(131);
+      case 0x0B: return b(s.map);
+      case 0x0C: return w(s.rpm * 4 + Math.random() * 40);
+      case 0x0D: return b(s.speed);
+      case 0x0E: return b((s.accel ? 14 : 24) * 2 + 128);
+      case 0x0F: return b(24 + 40 + Math.sin(s.now / 20) * 3);
+      case 0x10: return w(s.maf * 100);
+      case 0x11: return b(s.throttle * 2.55);
+      case 0x1C: return [0x06];
+      case 0x1F: return w(s.now);
+      case 0x21: return w(0);
+      case 0x2F: return b(62 * 2.55);
+      case 0x31: return w(412);
+      case 0x33: return b(100);
+      case 0x3C: return w((this.cat + 40) * 10);
+      case 0x42: return w((13.9 + Math.random() * 0.25) * 1000);
+      case 0x43: return w(s.tq * 1.1 * 255 / 100);
+      case 0x44: return w(s.lambda * 32768);
+      case 0x45: return b(s.throttle * 2.55 * 0.9);
+      case 0x46: return b(11 + 40);
+      case 0x49: return b(s.throttle * 2.55 * 0.95);
+      case 0x4C: return b(s.throttle * 2.55);
+      case 0x51: return [s.lpg ? 12 : 9];
+      case 0x5C: return b(this.oil + 40);
+      case 0x61: return b(s.tq + 125 + 2);
+      case 0x62: return b(s.tq + 125);
+      case 0x63: return w(197);
+      case 0xA6: { const v = Math.round(this.odo * 10); return [(v >>> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+    }
+    return null;
+  }
+  bitmask(base) {
+    const out = [0, 0, 0, 0];
+    for (const p of this.supported) if (p > base && p <= base + 32) { const i = p - base - 1; out[i >> 3] |= 0x80 >> (i & 7); }
+    return out;
+  }
+  frames(rx, payload) {
+    const pad = a => { while (a.length < 8) a.push(0xAA); return a; };
+    if (payload.length <= 7) return [pad([payload.length, ...payload])];
+    const fr = [[0x10 | (payload.length >> 8), payload.length & 255, ...payload.slice(0, 6)]];
+    let sn = 1;
+    for (let i = 6; i < payload.length; i += 7) fr.push(pad([0x20 | (sn++ & 15), ...payload.slice(i, i + 7)]));
+    return fr;
+  }
+  fmt(rx, payload) {
+    const hx = n => n.toString(16).toUpperCase().padStart(2, '0');
+    const sep = this.s ? ' ' : '';
+    if (!this.h) {
+      if (payload.length <= 7) return payload.map(hx).join(sep);
+      const lines = [hx(payload.length >> 8) + hx(payload.length & 255).slice(1)];
+      for (let i = 0, n = 0; i < payload.length; i += 7, n++) lines.push((n & 15).toString(16).toUpperCase() + ': ' + payload.slice(i, i + 7).map(hx).join(sep));
+      return lines.join('\r');
+    }
+    return this.frames(rx, payload).map(f => rx + sep + f.map(hx).join(sep)).join('\r');
+  }
+  handle(cmd) {
+    const c = cmd.toUpperCase().replace(/\s+/g, '');
+    if (c.startsWith('AT')) return this.at(c.slice(2));
+    if (!/^[0-9A-F]+$/.test(c) || c.length % 2) return '?';
+    this.step();
+    const bytes = []; for (let i = 0; i < c.length; i += 2) bytes.push(parseInt(c.substr(i, 2), 16));
+    const hdr = this.header === '7DF' ? '7E0' : this.header;
+    const ecu = this.ecus[hdr];
+    if (!ecu) return 'NO DATA';
+    const p = this.respond(hdr, bytes);
+    if (!p) return 'NO DATA';
+    return this.fmt(ecu.rx, p);
+  }
+  respond(hdr, q) {
+    const sid = q[0], engine = hdr === '7E0';
+    const dtcList = list => { const o = [list.length]; list.forEach(d => o.push(d[0], d[1])); return o; };
+    if (sid === 0x01 && engine) {
+      const out = [0x41];
+      for (const pid of q.slice(1, 7)) {
+        if (pid % 0x20 === 0) { if (pid === 0 || this.supported.includes(pid)) out.push(pid, ...this.bitmask(pid)); continue; }
+        if (!this.supported.includes(pid)) continue;
+        const d = this.pidBytes(pid); if (d) out.push(pid, ...d);
+      }
+      return out.length > 1 ? out : null;
+    }
+    if (sid === 0x03 && engine) return [0x43, ...dtcList(this.stored)];
+    if (sid === 0x07 && engine) return [0x47, ...dtcList(this.pending)];
+    if (sid === 0x0A && engine) return [0x4A, 0];
+    if (sid === 0x04 && engine) { this.stored = []; this.pending = []; return [0x44]; }
+    if (sid === 0x09 && q[1] === 0x02 && engine) return [0x49, 0x02, 0x01, ...[...this.vin].map(ch => ch.charCodeAt(0))];
+    if (sid === 0x10) return [0x50, q[1], 0x00, 0x32, 0x01, 0xF4];
+    if (sid === 0x3E) return [0x7E, 0x00];
+    if (sid === 0x22) {
+      const did = (q[1] << 8) | q[2], ecu = this.ecus[hdr];
+      if (ecu.ids[did]) return [0x62, q[1], q[2], ...[...ecu.ids[did]].map(ch => ch.charCodeAt(0))];
+      if (did === 0xF190) return [0x62, 0xF1, 0x90, ...[...this.vin].map(ch => ch.charCodeAt(0))];
+      if (engine) {
+        const s = this.st;
+        const fake = { 0x2001: [Math.round(this.coolant + 40)], 0x2004: [Math.round(this.oil + 40)],
+          0x2012: [Math.round(158 - (s.now % 300) / 30)], 0x2013: [0x00, Math.round(s.lpg ? 92 + Math.random() * 6 : 0)],
+          0x2020: [Math.round(s.map), 0x00], 0x2031: [s.lpg ? 1 : 0] };
+        if (fake[did]) return [0x62, q[1], q[2], ...fake[did]];
+      }
+      return [0x7F, 0x22, 0x31];
+    }
+    if (sid === 0x19 && q[1] === 0x02) {
+      const ecu = this.ecus[hdr]; const out = [0x59, 0x02, 0xFF];
+      ecu.dtc.forEach(d => out.push(...d));
+      return out;
+    }
+    if (sid === 0x21) return [0x7F, 0x21, 0x11];
+    return [0x7F, sid, 0x11];
+  }
+  at(a) {
+    if (a === 'Z' || a === 'WS') { this.h = false; this.s = true; this.header = '7DF'; return 'ELM327 v1.5'; }
+    if (a === 'I') return 'ELM327 v1.5';
+    if (a === '@1') return 'SIMULATORE DEMO';
+    if (a === 'RV') return (14.1 + Math.random() * 0.2).toFixed(1) + 'V';
+    if (a === 'DPN') return 'A6';
+    if (a === 'DP') return 'AUTO, ISO 15765-4 (CAN 11/500)';
+    if (a === 'H1') { this.h = true; return 'OK'; }
+    if (a === 'H0') { this.h = false; return 'OK'; }
+    if (a === 'S1') { this.s = true; return 'OK'; }
+    if (a === 'S0') { this.s = false; return 'OK'; }
+    if (a.startsWith('SH')) { this.header = a.slice(2); return 'OK'; }
+    return 'OK';
+  }
+}
+
+/* ============================================================
+   APP: stato, dashboard, polling, diagnosi, Renault Lab
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KEY = 'obdSandero.v1';
+const DEMO_GEARS = [7.6, 13.6, 20.2, 27.1, 33.8, 40.5];
+const DEFAULT_SETTINGS = { header: '7E0', protocol: '6', fast: true, bleUuid: '', baud: 38400, slowMs: 2000, theme: 'auto', wake: true, gears: [0, 0, 0, 0, 0, 0] };
+let _n = 0; const nid = p => (p || 'w') + Date.now().toString(36) + (_n++).toString(36);
+const W = (p, style, size) => ({ id: nid(), p, style, size });
+const defaultPages = () => [
+  { name: 'Principale', widgets: [W('speed', 'ring', 'S'), W('rpm', 'ring', 'S'), W('boost', 'ring', 'S'),
+    W('tqnm', 'spark', 'S'), W('gear', 'num', 'S'), W('odo', 'num', 'S'),
+    W('mafkgh', 'semi', 'S'), W('coolant', 'bar', 'S'), W('oil', 'bar', 'S'),
+    W('throttle', 'semi', 'S'), W('iat', 'bar', 'S'), W('cat', 'bar', 'S'),
+    W('atrv', 'num', 'S'), W('fueltype', 'text', 'S'), W('cons', 'spark', 'S')] },
+  { name: 'Motore e consumi', widgets: [W('powcv', 'ring', 'S'), W('fuellh', 'num', 'S'), W('load', 'semi', 'S'),
+    W('lambda', 'num', 'S'), W('stft', 'num', 'S'), W('ltft', 'num', 'S'),
+    W('timing', 'num', 'S'), W('pedal', 'semi', 'S'), W('ambient', 'bar', 'S'),
+    W('map', 'num', 'S'), W('baro', 'num', 'S'), W('ecuvolt', 'num', 'S')] },
+  { name: 'Renault', widgets: [] }
+];
+const SPECIAL = { atrv: { id: 'atrv', name: 'Batteria (adattatore)', unit: 'V', min: 10, max: 15.5, dec: 1 } };
+const SHORT = { speed: 'Velocità', rpm: 'Giri motore', boost: 'Turbo', tqnm: 'Coppia', gear: 'Marcia', odo: 'Chilometri', mafkgh: 'MAF',
+  coolant: 'Liquido raffr.', oil: 'Olio motore', throttle: 'Farfalla', iat: 'Aria aspirata', cat: 'Catalizzatore', atrv: 'Batteria',
+  cons: 'Consumo', powcv: 'Potenza stimata', fueltype: 'Alimentazione', load: 'Carico', lambda: 'Lambda', stft: 'STFT', ltft: 'LTFT',
+  timing: 'Anticipo', pedal: 'Pedale', ambient: 'Esterna', fuellh: 'Consumo orario', ecuvolt: 'Tensione ECU', map: 'MAP', maf: 'MAF',
+  absload: 'Carico ass.', tqpct: 'Coppia %', tqdemand: 'Coppia rich.', relthr: 'Farfalla rel.', thrcmd: 'Farfalla com.', fuel: 'Serbatoio',
+  runtime: 'Tempo motore', clrdist: 'Km da reset', mildist: 'Km con MIL', baro: 'Pressione atm.', tqref: 'Coppia rif.', gearecu: 'Marcia ECU',
+  kmh1000: 'km/h a 1000 giri', rail: 'Pressione rail', fuelrate: 'Consumo ECU' };
+const GROUPS = [
+  ['Motore e guida', ['speed', 'rpm', 'gear', 'load', 'absload', 'throttle', 'relthr', 'thrcmd', 'pedal', 'timing', 'tqpct', 'tqdemand', 'tqnm', 'powcv', 'gearecu', 'kmh1000']],
+  ['Aspirazione e turbo', ['map', 'boost', 'maf', 'mafkgh', 'baro', 'rail']],
+  ['Temperature', ['coolant', 'oil', 'iat', 'ambient', 'cat']],
+  ['Carburante e consumi', ['fueltype', 'fuel', 'cons', 'fuellh', 'fuelrate', 'lambda', 'stft', 'ltft']],
+  ['Elettrico e contatori', ['atrv', 'ecuvolt', 'odo', 'runtime', 'clrdist', 'mildist', 'tqref']]
+];
+const STYLES = { ring: 'Arco', semi: 'Semicerchio', bar: 'Barra', num: 'Numero', spark: 'Grafico', text: 'Testo' };
+
+/* ---------- stato ---------- */
+const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
+const S = {
+  pages: Array.isArray(saved.pages) && saved.pages.length ? saved.pages : defaultPages(),
+  customs: Array.isArray(saved.customs) ? saved.customs : [],
+  settings: Object.assign({}, DEFAULT_SETTINGS, saved.settings || {}),
+  cur: 0, edit: false, view: 'dash', status: 'off', demo: false, elm: null, transport: null,
+  vals: {}, hist: {}, stats: {}, last: {}, hz: 0, pause: false, logs: [], vin: null, diag: {}, lab: { found: [], mon: [], scan: null, ecus: {} },
+  lockP: Promise.resolve(), fnCache: {}, errs: 0
+};
+if (!Array.isArray(S.settings.gears) || S.settings.gears.length !== 6) S.settings.gears = [0, 0, 0, 0, 0, 0];
+if ((saved.layoutV || 1) < 2 && Array.isArray(saved.pages)) S.pages.slice(0, 2).forEach(pg => pg.widgets.forEach(w => { if (w.size === 'L') w.size = 'S'; }));
+function save() { try { localStorage.setItem(KEY, JSON.stringify({ layoutV: 2, pages: S.pages, customs: S.customs, settings: S.settings })); } catch (e) {} }
+function log(d, s) { S.logs.push({ t: Date.now(), d, s: String(s) }); if (S.logs.length > 500) S.logs.splice(0, 100); if (S.view === 'lab') scheduleLog(); }
+async function exclusive(fn) { const prev = S.lockP; let rel; S.lockP = new Promise(r => rel = r); await prev; try { return await fn(); } finally { rel(); } }
+
+/* ---------- parametri ---------- */
+function P(id) {
+  if (PID_BY_ID[id]) return Object.assign({ kind: 'pid' }, PID_BY_ID[id]);
+  if (DERIVED_BY_ID[id]) return Object.assign({ kind: 'der' }, DERIVED_BY_ID[id]);
+  if (SPECIAL[id]) return Object.assign({ kind: 'sp' }, SPECIAL[id]);
+  const c = S.customs.find(c => c.id === id);
+  if (c) return { id: c.id, name: c.name, unit: c.unit || '', min: +c.min || 0, max: +c.max || 100, dec: +c.dec || 0, kind: 'cus', c };
+  return null;
+}
+function supported(id) {
+  const p = P(id); if (!p || !S.elm) return true;
+  if (p.kind === 'pid') return S.elm.supported.has(p.pid);
+  if (p.kind === 'der') {
+    if (!p.deps.every(supported)) return false;
+    if (!p.deps.length) return (p.opt || []).some(o => (o === 'fuelrate' || o === 'maf') && supported(o));
+    return true;
+  }
+  return true;
+}
+const NF = {};
+function nf(d) { return NF[d] || (NF[d] = new Intl.NumberFormat('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d })); }
+function fmt(v, p) {
+  if (v == null || (typeof v === 'number' && !isFinite(v))) return '–';
+  if (p.enum === 'fuel') return FUEL_TYPES[v] || ('Tipo ' + v);
+  if (p.id === 'gear' || p.id === 'gearecu') return v === 0 ? 'N' : String(v);
+  return nf(p.dec || 0).format(v).replace('-', '\u2212');
+}
+function setVal(id, v) {
+  if (v == null || (typeof v === 'number' && !isFinite(v))) { S.vals[id] = null; return; }
+  S.vals[id] = v;
+  const h = S.hist[id] || (S.hist[id] = []), now = Date.now(), ht = S.histT || (S.histT = {});
+  if (!h.length || now - (ht[id] || 0) >= 250) { h.push(v); ht[id] = now; if (h.length > 120) h.shift(); } else h[h.length - 1] = v;
+  const st = S.stats[id] || (S.stats[id] = { min: v, max: v, sum: 0, n: 0 });
+  st.min = Math.min(st.min, v); st.max = Math.max(st.max, v); st.sum += v; st.n++;
+}
+const ctx = {
+  gearCalc(v) {
+    if (v.gearecu > 0) return v.gearecu;
+    if (v.speed == null || v.rpm == null) return null;
+    if (v.speed < 3) return 0;
+    if (v.rpm < 650) return null;
+    const r = v.speed / (v.rpm / 1000), g = S.demo ? DEMO_GEARS : S.settings.gears;
+    let best = null, bd = 1;
+    g.forEach((x, i) => { if (x > 0) { const d = Math.abs(r - x) / x; if (d < bd) { bd = d; best = i + 1; } } });
+    return bd < 0.09 ? best : null;
+  }
+};
+function computeDerived() {
+  for (const d of DERIVED) {
+    if (!d.deps.every(k => S.vals[k] != null)) { if (d.deps.length) { S.vals[d.id] = null; continue; } }
+    let v = null; try { v = d.f(S.vals, ctx); } catch (e) {}
+    setVal(d.id, v);
+  }
+}
+
+/* ---------- connessione ---------- */
+function setStatus(msg) {
+  const b = $('#connBtn'); b.className = 'pill ' + (S.status === 'on' ? (S.demo ? 'demo' : 'on') : S.status);
+  $('#connTxt').textContent = msg || (S.status === 'on' ? (S.demo ? 'Demo' : 'Connesso') + ' · ' + nf(1).format(S.hz) + ' agg/s'
+    : S.status === 'conn' ? 'Connessione…' : 'Collega adattatore');
+}
+function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function openConnect() {
+  if (S.status === 'on') {
+    const e = S.elm;
+    return sheet('Connessione', `
+      <dl class="kv"><dt>Adattatore</dt><dd>${esc(S.transport.name)}${e.device ? ' · ' + esc(e.device) : ''}</dd>
+      <dt>Versione</dt><dd>${esc(e.version || '–')}</dd><dt>Protocollo</dt><dd>${esc(e.protocol)}</dd>
+      <dt>Centralina</dt><dd>${esc(e.defHeader)} → ${e.defHeader === '7DF' ? 'tutte' : esc((parseInt(e.defHeader, 16) + 8).toString(16).toUpperCase())}</dd>
+      <dt>VIN</dt><dd class="mono">${esc(S.vin || 'non disponibile')}</dd><dt>PID supportati</dt><dd>${e.supported.size}</dd>
+      <dt>Richieste multi-PID</dt><dd>${e.multi > 1 ? 'sì (fino a ' + e.multi + ')' : 'no'}</dd><dt>Aggiornamenti</dt><dd>${nf(1).format(S.hz)} al secondo</dd></dl>
+      ${S.demo ? '<p class="warnbox">Modalità demo: tutti i valori sono simulati.</p>' : ''}
+      <div class="row" style="margin-top:14px"><button class="btn bad" id="discBtn">Disconnetti</button></div>`, r => $('#discBtn', r).onclick = () => { closeSheet(); disconnect(); });
+  }
+  const ble = BleTransport.available(), ser = SerialTransport.available();
+  let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+  sheet('Collega adattatore', `
+    ${framed ? `<p class="warnbox"><b>Anteprima incorporata:</b> qui il browser blocca Bluetooth e porte seriali, quindi funziona solo la demo. Per collegarti all'auto apri l'app dal suo indirizzo (es. GitHub Pages) in Bluefy o Chrome.</p>` : ''}
+    ${!ble && isIOS() ? `<p class="warnbox"><b>Su iPhone Safari non può usare il Bluetooth.</b> Apri questa pagina con l'app <b>Bluefy – Web BLE Browser</b> (gratuita su App Store) e usa l'adattatore <b>BLE</b>: l'ELM327 Bluetooth classico non è compatibile con iPhone.</p>` : ''}
+    <button class="opt" data-k="ble" ${ble ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><div><b>Bluetooth LE (4.0)</b><small>iPhone con Bluefy, Android, PC · Vgate, Veepeak, vLinker, OBDLink CX…${ble ? '' : ' · non disponibile in questo browser'}</small></div></button>
+    <button class="opt" data-k="serial" ${ser ? '' : 'disabled'}><svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0V8zM12 18v3"/></svg><div><b>Bluetooth classico / USB</b><small>ELM327 classico già accoppiato · Chrome su Android (versione 137+) o PC${ser ? '' : ' · non disponibile in questo browser'}</small></div></button>
+    <button class="opt" data-k="demo"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><div><b>Demo</b><small>Simulazione di un giro in auto, senza adattatore</small></div></button>
+    <p class="note">Inserisci l'adattatore nella presa OBD (sotto il volante) e accendi il quadro o avvia il motore. Protocollo predefinito: CAN 11 bit 500k diretto alla centralina motore 7E0 (modificabile nelle impostazioni).</p>`,
+    r => $$('.opt', r).forEach(b => b.onclick = () => connect(b.dataset.k)));
+}
+async function connect(kind) {
+  closeSheet();
+  const t = kind === 'ble' ? new BleTransport(S.settings.bleUuid, log) : kind === 'serial' ? new SerialTransport(+S.settings.baud) : new DemoTransport();
+  S.status = 'conn'; S.demo = kind === 'demo'; setStatus('Scelta dispositivo…'); log('info', '— nuova connessione: ' + kind + ' · ' + navigator.userAgent);
+  try {
+    await t.connect();
+    const elm = new ELM(t, log);
+    t.onClose = () => { if (S.transport === t) disconnect('Connessione persa'); };
+    S.transport = t;
+    setStatus('Inizializzazione…');
+    await elm.init({ protocol: S.settings.protocol, header: S.settings.header, fast: S.settings.fast }, m => setStatus(m));
+    S.elm = elm; S.status = 'on'; S.errs = 0; S.last = {}; S.vals = {}; S.hist = {}; S.stats = {};
+    S.vin = await exclusive(() => elm.readVIN()).catch(() => null);
+    wake(true); setStatus(); renderPages(); renderDiag(); renderLab();
+    toast((S.demo ? 'Demo avviata · ' : 'Connesso · ') + elm.protocol);
+    poll(elm);
+  } catch (e) {
+    log('err', e.message || e);
+    try { await t.close(); } catch (_) {}
+    S.status = 'off'; S.elm = null; S.transport = null; setStatus();
+    if (e && e.name === 'NotFoundError') toast('Nessun dispositivo selezionato');
+    else sheet('Connessione non riuscita', `<p>${esc(e.message || e)}</p>
+      ${e.side === 'car' ? `<div class="warnbox">Prova a impostare il protocollo su "Automatico" nelle impostazioni e riconnetti.</div>` : ''}
+      ${kind === 'ble' ? `<div class="warnbox">Assicurati che nessun'altra app OBD sia aperta in background (l'adattatore accetta una sola connessione alla volta).</div>` : ''}
+      <p class="note">Se non si risolve, copia il registro qui sotto e mandamelo: contiene i canali Bluetooth trovati e le risposte dell'adattatore.</p>
+      <div class="row"><button class="btn" id="errCopy">Copia registro</button><button class="btn sec" id="errRetry">Riprova</button></div>
+      <div class="log">${S.logs.slice(-60).map(l => esc((l.d === 'tx' ? '› ' : l.d === 'rx' ? '‹ ' : l.d === 'err' ? '! ' : '· ') + l.s)).join('\n')}</div>`, r => {
+        $('#errCopy', r).onclick = () => copyText(S.logs.map(l => new Date(l.t).toLocaleTimeString('it-IT') + ' ' + l.d + ' ' + l.s).join('\n'), 'Registro copiato: incollalo nella chat');
+        $('#errRetry', r).onclick = () => { closeSheet(); openConnect(); };
+        const lg = $('.log', r); if (lg) lg.scrollTop = lg.scrollHeight;
+      });
+  }
+}
+async function disconnect(reason) {
+  const t = S.transport; S.status = 'off'; S.elm = null; S.transport = null; S.lab.scan && (S.lab.scan.run = false);
+  wake(false); setStatus(); try { t && await t.close(); } catch (e) {}
+  if (reason) toast(reason);
+  renderPages(); renderDiag(); renderLab();
+}
+let wl = null;
+async function wake(on) {
+  try {
+    if (on && S.settings.wake && 'wakeLock' in navigator) wl = await navigator.wakeLock.request('screen');
+    else if (!on && wl) { await wl.release(); wl = null; }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.status === 'on') wake(true); });
+
+/* ---------- polling ---------- */
+function collect(ids) {
+  const pids = new Set(), cus = new Set(); let atrv = false;
+  const add = id => {
+    const p = P(id); if (!p) return;
+    if (p.kind === 'pid') { if (S.elm.supported.has(p.pid)) pids.add(p.pid); }
+    else if (p.kind === 'der') { p.deps.forEach(add); (p.opt || []).forEach(o => { if (PID_BY_ID[o] && S.elm.supported.has(PID_BY_ID[o].pid)) pids.add(PID_BY_ID[o].pid); }); }
+    else if (p.kind === 'sp') atrv = true;
+    else if (p.kind === 'cus') cus.add(p.c);
+  };
+  ids.forEach(add);
+  return { pids: [...pids], cus: [...cus], atrv };
+}
+async function readCustom(c) {
+  const r = await S.elm.uds(c.tx, c.rx, c.req, 1500);
+  if (!r.ok) { setVal(c.id, null); return r; }
+  const bytes = r.data.slice(c.req.length / 2);
+  try { setVal(c.id, getFn(c)(bytes)); } catch (e) { setVal(c.id, null); }
+  return Object.assign(r, { bytes });
+}
+function getFn(c) { const k = c.id + '|' + c.formula; return S.fnCache[k] || (S.fnCache[k] = compileFormula(c.formula)); }
+async function poll(elm) {
+  let cycles = 0, t0 = performance.now();
+  while (S.elm === elm && S.status === 'on') {
+    if (S.pause || S.view !== 'dash' || document.visibilityState === 'hidden') { await sleep(150); continue; }
+    let did = false;
+    try {
+      await exclusive(async () => {
+        const page = S.pages[S.cur] || S.pages[0];
+        const { pids, cus, atrv } = collect(page.widgets.map(w => w.p));
+        const now = Date.now();
+        const due = pids.filter(pid => {
+          const p = PID_BY_NUM[pid]; const iv = !p.slow ? 0 : p.slow === 2 ? 60000 : +S.settings.slowMs;
+          return now - (S.last['p' + pid] || 0) >= iv;
+        });
+        if (due.length) {
+          const raw = await elm.readPids(due); did = true;
+          for (const pid of due) if (raw[pid]) { const p = PID_BY_NUM[pid]; setVal(p.id, p.f(raw[pid])); S.last['p' + pid] = now; }
+        }
+        for (const c of cus) { if (now - (S.last[c.id] || 0) < (+c.every || 1000)) continue; S.last[c.id] = now; await readCustom(c); did = true; }
+        if (cus.length) await elm.home();
+        if (atrv && now - (S.last.atrv || 0) > 3000) { S.last.atrv = now; const v = await elm.voltage(); if (v != null) setVal('atrv', v); }
+      });
+      S.errs = 0;
+    } catch (e) {
+      log('err', e.message); S.errs++;
+      if (S.errs > 6 && S.elm === elm) { disconnect('L\'adattatore non risponde più'); return; }
+      await sleep(300);
+    }
+    computeDerived(); cycles++;
+    const el = performance.now() - t0;
+    if (el > 1500) { S.hz = cycles * 1000 / el; cycles = 0; t0 = performance.now(); setStatus(); }
+    paint();
+    if (!did) await sleep(120);
+  }
+}
+
+/* ---------- dashboard ---------- */
+const RING = 'M21.7 78.3A40 40 0 1 1 78.3 78.3';
+const SEMI = 'M8 48A42 42 0 0 1 92 48';
+function title(w) { const p = P(w.p); return w.title || (p ? (SHORT[p.id] || p.name) : 'Parametro rimosso'); }
+function widgetHTML(w) {
+  const p = P(w.p) || { name: '?', unit: '' }, u = esc(p.unit);
+  const body = {
+    ring: `<svg class="g ring" viewBox="0 0 100 100"><path class="trk" d="${RING}" pathLength="100"/><path class="arc" d="${RING}" pathLength="100" stroke-dasharray="0 100"/></svg><div class="rv"><b class="val">–</b><i>${u}</i></div>`,
+    semi: `<svg class="g semi" viewBox="0 0 100 54"><path class="trk" d="${SEMI}" pathLength="100"/><path class="arc" d="${SEMI}" pathLength="100" stroke-dasharray="0 100"/></svg><div class="sv"><b class="val">–</b><i>${u}</i></div>`,
+    bar: `<div class="bar"><div class="fill"></div><b class="val">–</b></div><i class="u">${u}</i>`,
+    num: `<b class="val big">–</b><i class="u">${u}</i>`,
+    spark: `<b class="val">–</b><i class="u">${u}</i><svg class="spk" viewBox="0 0 100 40" preserveAspectRatio="none"><path class="fa"/><path class="ln"/></svg>`,
+    text: `<b class="val txt">–</b>`
+  }[w.style] || `<b class="val big">–</b>`;
+  const ed = S.edit ? `<button class="wx" data-a="del" aria-label="Rimuovi">×</button><div class="wm"><button data-a="l" aria-label="Sposta indietro">‹</button><button data-a="r" aria-label="Sposta avanti">›</button></div>` : '';
+  return `<div class="card ${w.size === 'L' ? 'L' : 'S'} st-${esc(w.style)}" data-id="${esc(w.id)}"><div class="ct">${esc(title(w))}</div><div class="cb">${body}</div>${ed}</div>`;
+}
+function renderPages() {
+  const el = $('#pages'), keep = S.cur;
+  el.innerHTML = S.pages.map((pg, i) => `<div class="page" data-i="${i}"><div class="grid">${pg.widgets.map(widgetHTML).join('') ||
+    `<div class="empty">Pagina vuota.<br>${i === S.pages.findIndex(x => x.name === 'Renault') ? 'I PID Renault che trovi o crei nel <b>Renault Lab</b> si aggiungono qui.<br>' : ''}<button data-add="1">+ Aggiungi riquadro</button></div>`}</div></div>`).join('');
+  $('#dots').innerHTML = S.pages.map((_, i) => `<button aria-label="Pagina ${i + 1}" data-dot="${i}"></button>`).join('');
+  $('#view-dash').classList.toggle('editing', S.edit);
+  $('#editBtn').classList.toggle('act', S.edit);
+  S.cur = Math.min(keep, S.pages.length - 1);
+  requestAnimationFrame(() => { el.scrollLeft = S.cur * el.clientWidth; pageChanged(); });
+  paint(true);
+}
+function pageChanged() {
+  $('#pageName').textContent = (S.pages[S.cur] || {}).name || '';
+  $('#pageInfo').textContent = S.pages.length > 1 ? (S.cur + 1) + ' di ' + S.pages.length : '';
+  $$('#dots button').forEach((b, i) => b.classList.toggle('on', i === S.cur));
+}
+let raf = 0;
+function paint(force) { if (raf && !force) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { raf = 0; updateWidgets(); }); }
+function updateWidgets() {
+  const page = $(`.page[data-i="${S.cur}"]`); if (!page) return;
+  for (const card of $$('.card', page)) {
+    const w = S.pages[S.cur].widgets.find(x => x.id === card.dataset.id); if (!w) continue;
+    const p = P(w.p); if (!p) continue;
+    const v = S.vals[p.id];
+    const na = S.status === 'on' && !supported(p.id);
+    card.classList.toggle('na', na);
+    const vEl = $('.val', card); const txt = na ? '–' : fmt(v, p); if (vEl.textContent !== txt) { vEl.textContent = txt; vEl.classList.toggle('sm', txt.length >= (w.style === 'num' ? 7 : w.style === 'ring' ? 4 : 5)); }
+    const num = typeof v === 'number' ? v : null;
+    const frac = num == null ? 0 : Math.max(0, Math.min(1, (num - p.min) / ((p.max - p.min) || 1)));
+    const arc = $('.arc', card); if (arc) arc.setAttribute('stroke-dasharray', (frac * 100).toFixed(1) + ' 100');
+    const fill = $('.fill', card); if (fill) fill.style.height = (frac * 100).toFixed(1) + '%';
+    if (w.style === 'spark') drawSpark($('.spk', card), S.hist[p.id] || [], p);
+    card.classList.toggle('hi', num != null && w.hi != null && w.hi !== '' && num > +w.hi);
+    card.classList.toggle('lo', num != null && w.lo != null && w.lo !== '' && num < +w.lo);
+  }
+}
+function drawSpark(svg, h, p) {
+  if (!svg) return;
+  const d = h.slice(-120); if (d.length < 2) { $('.ln', svg).setAttribute('d', ''); $('.fa', svg).setAttribute('d', ''); return; }
+  let lo = Math.min(...d), hi = Math.max(...d); const span = (p.max - p.min) * 0.15;
+  if (hi - lo < span) { const m = (hi + lo) / 2; lo = m - span / 2; hi = m + span / 2; }
+  const pts = d.map((v, i) => [(i / (d.length - 1)) * 100, 38 - ((v - lo) / (hi - lo)) * 34]);
+  const line = 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L');
+  $('.ln', svg).setAttribute('d', line); $('.fa', svg).setAttribute('d', line + 'L100 40L0 40Z');
+}
+$('#pages').addEventListener('scroll', (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => {
+  const el = $('#pages'); const i = Math.round(el.scrollLeft / el.clientWidth); if (i !== S.cur) { S.cur = i; pageChanged(); paint(true); }
+}, 70); }; })());
+$('#dots').addEventListener('click', e => { const b = e.target.closest('[data-dot]'); if (b) $('#pages').scrollTo({ left: +b.dataset.dot * $('#pages').clientWidth, behavior: 'smooth' }); });
+document.addEventListener('keydown', e => {
+  if (S.view !== 'dash' || !$('#shade').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (d) $('#pages').scrollTo({ left: Math.max(0, Math.min(S.pages.length - 1, S.cur + d)) * $('#pages').clientWidth, behavior: 'smooth' });
+});
+$('#pages').addEventListener('click', e => {
+  if (e.target.closest('[data-add]')) return openPicker();
+  const card = e.target.closest('.card'); if (!card) return;
+  const pg = S.pages[S.cur], idx = pg.widgets.findIndex(w => w.id === card.dataset.id); if (idx < 0) return;
+  const a = e.target.closest('[data-a]');
+  if (a) {
+    if (a.dataset.a === 'del') pg.widgets.splice(idx, 1);
+    else { const j = idx + (a.dataset.a === 'l' ? -1 : 1); if (j >= 0 && j < pg.widgets.length) [pg.widgets[idx], pg.widgets[j]] = [pg.widgets[j], pg.widgets[idx]]; }
+    save(); renderPages(); return;
+  }
+  if (S.edit) editWidget(pg.widgets[idx]); else detail(pg.widgets[idx]);
+});
+$('#editBtn').onclick = () => { S.edit = !S.edit; renderPages(); if (S.edit) toast('Tocca un riquadro per cambiarlo, × per toglierlo, ‹ › per spostarlo'); };
+$('#addBtn').onclick = () => openPicker();
+$('#ebar').addEventListener('click', e => {
+  const b = e.target.closest('[data-pg]'); if (!b) return;
+  const k = b.dataset.pg;
+  if (k === 'done') { S.edit = false; renderPages(); return; }
+  if (k === 'new') { S.pages.push({ name: 'Pagina ' + (S.pages.length + 1), widgets: [] }); S.cur = S.pages.length - 1; save(); renderPages(); return; }
+  if (k === 'del') {
+    if (S.pages.length < 2) return toast('Serve almeno una pagina');
+    return ask('Eliminare la pagina "' + S.pages[S.cur].name + '"?', 'Elimina', () => { S.pages.splice(S.cur, 1); S.cur = Math.max(0, S.cur - 1); save(); renderPages(); });
+  }
+  if (k === 'rename') sheet('Rinomina pagina', `<label class="f" for="pn">Nome</label><input id="pn" maxlength="30" value="${esc(S.pages[S.cur].name)}"><div class="row" style="margin-top:14px"><button class="btn" id="pnOk">Salva</button></div>`,
+    r => { $('#pnOk', r).onclick = () => { S.pages[S.cur].name = $('#pn', r).value.trim() || 'Pagina'; save(); closeSheet(); renderPages(); }; });
+});
+function defStyle(id) {
+  const p = P(id);
+  if (['coolant', 'oil', 'iat', 'ambient', 'cat'].includes(id) || (p && p.unit === '°C')) return ['bar', 'S'];
+  if (['speed', 'rpm', 'boost', 'powcv'].includes(id)) return ['ring', 'S'];
+  if (['tqnm', 'cons'].includes(id)) return ['spark', 'S'];
+  if (id === 'fueltype') return ['text', 'S'];
+  if (['throttle', 'load', 'pedal', 'mafkgh', 'relthr', 'thrcmd', 'fuel', 'absload'].includes(id)) return ['semi', 'S'];
+  return ['num', 'S'];
+}
+function paramList(onPick) {
+  const cus = S.customs.map(c => c.id);
+  const groups = GROUPS.concat(cus.length ? [['Renault – PID personalizzati', cus]] : []);
+  return `<input id="pq" placeholder="Cerca parametro…" autocomplete="off"><div class="plist" id="pl">${groups.map(([g, ids]) => `<h4>${esc(g)}</h4>` +
+    ids.map(id => { const p = P(id); if (!p) return ''; const sup = supported(id);
+      return `<button class="pi" data-p="${esc(id)}" data-s="${esc((p.name + ' ' + (SHORT[id] || '')).toLowerCase())}"><span>${esc(p.name)}</span><small>${sup ? esc(p.unit || '') : 'non supportato'}</small></button>`; }).join('')).join('')}</div>`;
+}
+function bindParamList(r, onPick) {
+  $('#pq', r).oninput = e => { const q = e.target.value.toLowerCase(); $$('.pi', r).forEach(b => b.hidden = q && !b.dataset.s.includes(q)); };
+  $('#pl', r).onclick = e => { const b = e.target.closest('[data-p]'); if (b) onPick(b.dataset.p); };
+}
+function openPicker() {
+  sheet('Aggiungi riquadro a "' + S.pages[S.cur].name + '"', paramList() + `<p class="note">Il riquadro viene aggiunto con lo stile più adatto: in modalità modifica puoi cambiare stile, dimensione e soglie d'allarme.</p>`,
+    r => bindParamList(r, id => { const [st, sz] = defStyle(id); S.pages[S.cur].widgets.push(W(id, st, sz)); save(); closeSheet(); renderPages(); toast('Aggiunto: ' + (SHORT[id] || P(id).name)); }));
+}
+function editWidget(w) {
+  const p = P(w.p) || { name: '?' };
+  sheet('Modifica riquadro', `
+    <label class="f">Parametro</label><button class="pi" id="wp"><span>${esc(p.name)}</span><small>cambia</small></button>
+    <label class="f">Stile</label><div class="seg" id="wst">${Object.entries(STYLES).map(([k, v]) => `<button data-v="${k}" class="${w.style === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+    <label class="f">Dimensione</label><div class="seg" id="wsz"><button data-v="S" class="${w.size !== 'L' ? 'on' : ''}">Piccolo</button><button data-v="L" class="${w.size === 'L' ? 'on' : ''}">Grande</button></div>
+    <label class="f" for="wt">Titolo (vuoto = automatico)</label><input id="wt" maxlength="24" value="${esc(w.title || '')}" placeholder="${esc(title(Object.assign({}, w, { title: '' })))}">
+    <div class="two"><div><label class="f" for="whi">Allarme sopra</label><input id="whi" inputmode="decimal" value="${esc(w.hi ?? '')}" placeholder="es. 110"></div>
+    <div><label class="f" for="wlo">Avviso sotto</label><input id="wlo" inputmode="decimal" value="${esc(w.lo ?? '')}" placeholder="es. 11.8"></div></div>
+    <div class="row" style="margin-top:16px"><button class="btn" id="wok">Salva</button><button class="btn sec" id="wdel">Rimuovi</button></div>`, r => {
+    let st = w.style, sz = w.size, pid = w.p;
+    $('#wst', r).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; st = b.dataset.v; $$('#wst button', r).forEach(x => x.classList.toggle('on', x === b)); };
+    $('#wsz', r).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; sz = b.dataset.v; $$('#wsz button', r).forEach(x => x.classList.toggle('on', x === b)); };
+    $('#wp', r).onclick = () => sheet('Scegli parametro', paramList(), r2 => bindParamList(r2, id => { pid = id; w.p = id; save(); editWidget(w); }));
+    const num = s => { const v = parseFloat(String(s).replace(',', '.')); return isNaN(v) ? null : v; };
+    $('#wok', r).onclick = () => { Object.assign(w, { style: st, size: sz, p: pid, title: $('#wt', r).value.trim(), hi: num($('#whi', r).value), lo: num($('#wlo', r).value) }); save(); closeSheet(); renderPages(); };
+    $('#wdel', r).onclick = () => { const pg = S.pages[S.cur]; pg.widgets = pg.widgets.filter(x => x !== w); save(); closeSheet(); renderPages(); };
+  });
+}
+function detail(w) {
+  const p = P(w.p); if (!p) return;
+  const st = S.stats[p.id], sup = supported(p.id);
+  sheet(p.name, `<div class="bigv" id="dv">${esc(fmt(S.vals[p.id], p))} <small style="font-size:18px;color:var(--mute)">${esc(p.unit)}</small></div>
+    <svg class="spk detail-spk" viewBox="0 0 100 40" preserveAspectRatio="none" style="position:static"><path class="fa"/><path class="ln"/></svg>
+    <dl class="kv"><dt>Minimo sessione</dt><dd>${st ? esc(fmt(st.min, p)) : '–'}</dd><dt>Massimo sessione</dt><dd>${st ? esc(fmt(st.max, p)) : '–'}</dd>
+    <dt>Media sessione</dt><dd>${st && st.n ? esc(fmt(st.sum / st.n, p)) : '–'}</dd>
+    <dt>Origine</dt><dd>${p.kind === 'pid' ? 'PID standard 01 ' + hex2(p.pid) : p.kind === 'der' ? 'calcolato dall\'app' : p.kind === 'cus' ? 'PID Renault ' + esc(p.c.tx + ' · ' + p.c.req) : 'tensione letta dall\'adattatore (ATRV)'}</dd>
+    ${S.status === 'on' ? `<dt>Supportato</dt><dd>${sup ? 'sì' : 'no'}</dd>` : ''}</dl>
+    ${p.id === 'cons' || p.id === 'fuellh' ? '<p class="note">Senza il PID 5E il consumo è stimato dal flusso d\'aria (MAF), dalla lambda comandata e dal carburante in uso (benzina o GPL): è indicativo.</p>' : ''}
+    ${p.id === 'gear' ? '<p class="note">La marcia si calcola dal rapporto velocità/giri: va calibrata una volta in Impostazioni → Marce.</p>' : ''}
+    ${p.id === 'boost' ? '<p class="note">Pressione nel collettore meno pressione atmosferica: valori negativi indicano depressione (farfalla parzializzata).</p>' : ''}
+    <div class="row" style="margin-top:14px"><button class="btn sec" id="rs">Azzera statistiche</button></div>`, r => {
+    drawSpark($('.detail-spk', r), S.hist[p.id] || [], p);
+    $('#rs', r).onclick = () => { delete S.stats[p.id]; closeSheet(); };
+  });
+}
+
+/* ---------- impostazioni ---------- */
+function openSettings() {
+  const s = S.settings;
+  const segs = (id, opts, cur) => `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  sheet('Impostazioni', `
+    <div class="box"><h3>Connessione</h3>
+      <label class="f">Protocollo</label>${segs('sProto', [['6', 'CAN 11 bit 500k (Renault)'], ['0', 'Automatico']], s.protocol)}
+      <label class="f">Centralina interrogata</label>${segs('sHdr', [['7E0', '7E0 motore (consigliato)'], ['7DF', '7DF tutte']], s.header)}
+      <div class="sw"><span>Modalità veloce (ATAT2)</span><input type="checkbox" id="sFast" ${s.fast ? 'checked' : ''}></div>
+      <label class="f" for="sUuid">UUID servizio BLE (solo se l'adattatore non viene riconosciuto)</label><input id="sUuid" value="${esc(s.bleUuid)}" placeholder="es. 0000fff0-0000-1000-8000-00805f9b34fb" autocapitalize="off">
+      <label class="f" for="sBaud">Velocità porta seriale USB</label><input id="sBaud" inputmode="numeric" value="${esc(s.baud)}">
+      <p class="note">Le modifiche alla connessione valgono dalla prossima connessione.</p></div>
+    <div class="box"><h3>Visualizzazione</h3>
+      <label class="f">Tema</label>${segs('sTheme', [['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']], s.theme)}
+      <label class="f">Frequenza parametri lenti (temperature, km…)</label>${segs('sSlow', [[1000, '1 s'], [2000, '2 s'], [5000, '5 s']], s.slowMs)}
+      <div class="sw"><span>Mantieni lo schermo acceso quando connesso</span><input type="checkbox" id="sWake" ${s.wake ? 'checked' : ''}></div></div>
+    <div class="box"><h3>Marce (calcolo dal rapporto velocità/giri)</h3>
+      <p>Valore attuale: <b id="gNow">–</b> km/h ogni 1000 giri. Per calibrare: <b>fai guidare qualcun altro</b> o usa un tratto in cui sei passeggero; a velocità costante in ogni marcia, premi il numero corrispondente. Puoi anche scrivere i valori a mano.</p>
+      <div class="three">${s.gears.map((g, i) => `<div><label class="f" for="g${i}">${i + 1}ª</label><div class="row" style="flex-wrap:nowrap"><input id="g${i}" inputmode="decimal" value="${g ? nf(1).format(g) : ''}"><button class="chip" data-g="${i}">⤓</button></div></div>`).join('')}</div>
+      <p class="note">Il tasto ⤓ salva il rapporto letto in quel momento. Se il PID 01 A4 è supportato dall'auto, la marcia arriva direttamente dalla centralina.</p></div>
+    <div class="box"><h3>Configurazione</h3>
+      <p>Copia layout, PID personalizzati e impostazioni per spostarli su un altro dispositivo o browser.</p>
+      <div class="row"><button class="btn sec" id="cfgCopy">Copia configurazione</button><button class="btn sec" id="cfgImp">Incolla configurazione</button><button class="btn sec" id="cfgReset">Ripristina layout</button></div></div>
+    <p class="note">Usa la dashboard solo a veicolo fermo o lasciala come semplice display: non interagire con il telefono durante la guida.</p>`, r => {
+    const segBind = (id, key, conv = v => v) => $('#' + id, r).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; s[key] = conv(b.dataset.v); $$('#' + id + ' button', r).forEach(x => x.classList.toggle('on', x === b)); save(); if (key === 'theme') applyTheme(); };
+    segBind('sProto', 'protocol'); segBind('sHdr', 'header'); segBind('sTheme', 'theme'); segBind('sSlow', 'slowMs', Number);
+    $('#sFast', r).onchange = e => { s.fast = e.target.checked; save(); };
+    $('#sWake', r).onchange = e => { s.wake = e.target.checked; save(); wake(s.wake && S.status === 'on'); };
+    $('#sUuid', r).onchange = e => { s.bleUuid = e.target.value.trim(); save(); };
+    $('#sBaud', r).onchange = e => { s.baud = parseInt(e.target.value) || 38400; save(); };
+    s.gears.forEach((_, i) => $('#g' + i, r).onchange = e => { const v = parseFloat(e.target.value.replace(',', '.')); s.gears[i] = isNaN(v) ? 0 : v; save(); });
+    $$('[data-g]', r).forEach(b => b.onclick = () => {
+      const v = S.vals.kmh1000; if (v == null || !S.vals.speed || S.vals.speed < 8) return toast('Serve l\'auto in movimento e connessa (con il riquadro "km/h a 1000 giri" o "Marcia" nella pagina)');
+      s.gears[+b.dataset.g] = Math.round(v * 10) / 10; $('#g' + b.dataset.g, r).value = nf(1).format(s.gears[+b.dataset.g]); save(); toast('Salvata la ' + (+b.dataset.g + 1) + 'ª');
+    });
+    const tick = setInterval(() => { const el = $('#gNow', r); if (!el || !el.isConnected) return clearInterval(tick); el.textContent = S.vals.kmh1000 != null ? nf(1).format(S.vals.kmh1000) : '–'; }, 500);
+    $('#cfgCopy', r).onclick = () => copyText(JSON.stringify({ app: 'obd-sandero', v: 1, pages: S.pages, customs: S.customs, settings: S.settings }), 'Configurazione copiata negli appunti');
+    $('#cfgImp', r).onclick = () => sheet('Incolla configurazione', `<textarea id="cfgT" placeholder="Incolla qui il testo copiato"></textarea><div class="row" style="margin-top:12px"><button class="btn" id="cfgGo">Importa</button></div>`, r2 => {
+      $('#cfgGo', r2).onclick = () => {
+        try { const o = JSON.parse($('#cfgT', r2).value); if (!Array.isArray(o.pages)) throw 0;
+          S.pages = o.pages; S.customs = Array.isArray(o.customs) ? o.customs : []; S.settings = Object.assign({}, DEFAULT_SETTINGS, o.settings || {}); S.cur = 0;
+          save(); applyTheme(); closeSheet(); renderPages(); renderLab(); toast('Configurazione importata'); }
+        catch (e) { toast('Testo non valido'); }
+      };
+    });
+    $('#cfgReset', r).onclick = () => ask('Ripristinare le pagine predefinite? I PID personalizzati restano salvati.', 'Ripristina', () => { S.pages = defaultPages(); S.cur = 0; save(); renderPages(); });
+  });
+}
+function applyTheme() {
+  const t = S.settings.theme, root = document.documentElement;
+  if (t === 'auto') { if (root.dataset.mine) { delete root.dataset.theme; delete root.dataset.mine; } }
+  else { root.dataset.theme = t; root.dataset.mine = '1'; }
+}
+
+/* ---------- diagnosi ---------- */
+const MON_COMMON = ['Mancate accensioni', 'Sistema carburante', 'Componenti'];
+const MON_SPARK = ['Catalizzatore', 'Catalizzatore riscaldato', 'Sistema evaporativo', 'Aria secondaria', 'Refrigerante A/C', 'Sonde lambda', 'Riscaldatori sonde', 'EGR / fasatura variabile'];
+function monitors(b) {
+  if (!b) return [];
+  const out = [];
+  MON_COMMON.forEach((n, i) => { if (b[1] & (1 << i)) out.push([n, !(b[1] & (1 << (i + 4)))]); });
+  if (!(b[1] & 8)) MON_SPARK.forEach((n, i) => { if (b[2] & (1 << i)) out.push([n, !(b[3] & (1 << i))]); });
+  return out;
+}
+function renderDiag() {
+  const D = S.diag, on = S.status === 'on';
+  const list = (arr, empty) => !arr ? '' : arr.length ? arr.map(c => `<div class="dtc"><b>${esc(c.code)}</b><span>${esc(describeDTC(c.code))}</span>
+    <small>${c.ecu ? 'Centralina ' + esc(c.ecu) + ' · ' : ''}<a href="https://www.google.com/search?q=${encodeURIComponent(c.code + ' Dacia Renault')}" target="_blank" rel="noopener">cerca online</a></small></div>`).join('')
+    : `<p class="note" style="margin:4px 0">${empty}</p>`;
+  const mons = monitors(D.mon);
+  $('#diag').innerHTML = `
+    <h1 class="h1">Diagnosi</h1><p class="sub">Codici errore e prontezza dei sistemi anti-inquinamento (OBD-II standard).</p>
+    ${on ? '' : '<div class="box"><p>Collega l\'adattatore (o avvia la demo) per leggere i codici.</p><button class="btn" data-d="conn">Collega</button></div>'}
+    <div class="box">
+      <div class="mil ${D.mon && D.mon[0] & 0x80 ? 'lit' : ''}"><div class="lamp"><svg viewBox="0 0 24 24"><path d="M4 10h2l1.5-3h7L16 10h2v3h2v-2h1v6h-1v-2h-2v2h-2l-2 3H8l-2-3H4z"/></svg></div>
+        <div><b>${D.mon ? (D.mon[0] & 0x80 ? 'Spia motore accesa' : 'Spia motore spenta') : 'Stato spia motore'}</b><br>
+        <span class="note" style="margin:0">${D.mon ? (D.mon[0] & 0x7F) + ' codici che accendono la spia' : 'non ancora letto'}</span></div></div>
+      ${S.vin ? `<dl class="kv"><dt>VIN</dt><dd class="mono">${esc(S.vin)}</dd></dl>` : ''}
+      <div class="row" style="margin-top:12px"><button class="btn" data-d="read" ${on ? '' : 'disabled'}>Leggi codici motore</button>
+      <button class="btn bad" data-d="clear" ${on ? '' : 'disabled'}>Cancella codici</button></div>
+      ${D.busy ? '<p class="note">Lettura in corso…</p>' : ''}
+    </div>
+    ${D.stored ? `<div class="box"><h3>Memorizzati <span class="tag ${D.stored.length ? 'bad' : 'ok'}">${D.stored.length}</span></h3>${list(D.stored, 'Nessun codice memorizzato.')}</div>
+    <div class="box"><h3>In attesa di conferma <span class="tag ${D.pending.length ? 'no' : 'ok'}">${D.pending.length}</span></h3>${list(D.pending, 'Nessun codice in attesa.')}
+      <p class="note">Rilevati in un solo ciclo di guida: se il problema si ripete diventano memorizzati.</p></div>
+    <div class="box"><h3>Permanenti <span class="tag ${D.perm.length ? 'bad' : 'ok'}">${D.perm.length}</span></h3>${list(D.perm, 'Nessun codice permanente.')}
+      <p class="note">Non si cancellano da strumento: spariscono quando la centralina verifica che il guasto è risolto.</p></div>` : ''}
+    ${mons.length ? `<div class="box"><h3>Prontezza sistemi (readiness)</h3><div class="mons">${mons.map(([n, ok]) => `<div><span>${esc(n)}</span><span class="tag ${ok ? 'ok' : 'no'}">${ok ? 'pronto' : 'non pronto'}</span></div>`).join('')}</div>
+      <p class="note">Dopo una cancellazione dei codici i monitor tornano "non pronti" finché non completi alcuni cicli di guida.</p></div>` : ''}
+    <div class="box"><h3>Altre centraline Renault (UDS)</h3>
+      <p>Legge i codici di ABS, airbag, quadro, carrozzeria, ecc. con il servizio UDS 19. Su auto recenti il <b>Secure Gateway</b> Renault/Dacia può bloccare alcune richieste: in quel caso la centralina risulta "rifiuta".</p>
+      <div class="row"><button class="btn sec" data-d="uds" ${on ? '' : 'disabled'}>Leggi tutte le centraline</button>
+      <label class="sw" style="font-size:13.5px;gap:8px"><input type="checkbox" id="udsAll" ${D.udsAll ? 'checked' : ''}>mostra anche eventi non confermati</label></div>
+      ${D.uds ? D.uds.map(u => `<div class="cl" style="display:block"><div class="row" style="justify-content:space-between"><b>${esc(u.name)}</b><span class="tag ${u.state === 'ok' ? (u.codes.length ? 'bad' : 'ok') : 'no'}">${u.state === 'ok' ? u.codes.length + ' codici' : esc(u.state)}</span></div>
+        ${u.codes.filter(c => D.udsAll || c.st & 0x0C).map(c => `<div class="dtc"><b>${esc(c.code)}</b><span>${esc(describeDTC(c.code))}</span><small>${esc(udsStatus(c.st))}</small></div>`).join('')}</div>`).join('') : ''}
+    </div>`;
+}
+function udsStatus(st) {
+  const f = []; if (st & 8) f.push('confermato'); if (st & 4) f.push('in attesa'); if (st & 1) f.push('test fallito ora'); if (st & 0x80) f.push('richiede spia');
+  if (st & 0x10 || st & 0x40) f.push('test non completato');
+  return (f.join(' · ') || 'storico') + ' · stato 0x' + hex2(st);
+}
+$('#diag').addEventListener('change', e => { if (e.target.id === 'udsAll') { S.diag.udsAll = e.target.checked; renderDiag(); } });
+$('#diag').addEventListener('click', async e => {
+  const b = e.target.closest('[data-d]'); if (!b) return;
+  const k = b.dataset.d, elm = S.elm;
+  if (k === 'conn') return openConnect();
+  if (!elm) return;
+  if (k === 'read') {
+    S.diag.busy = true; renderDiag();
+    try {
+      await exclusive(async () => {
+        await elm.home();
+        S.diag.mon = await elm.readMonitor();
+        S.diag.stored = (await elm.readDTC('03')).codes;
+        S.diag.pending = (await elm.readDTC('07')).codes;
+        S.diag.perm = (await elm.readDTC('0A')).codes;
+      });
+    } catch (err) { toast('Errore: ' + err.message); }
+    S.diag.busy = false; renderDiag();
+  }
+  if (k === 'clear') ask('Cancellare i codici errore del motore?', 'Cancella', async () => {
+    try {
+      const r = await exclusive(async () => { await elm.home(); return elm.clearDTC(); });
+      if (r.ok) { toast('Codici cancellati'); S.diag.stored = S.diag.pending = null; }
+      else toast(r.nrc ? 'Rifiutato dalla centralina: ' + (NRC[r.nrc] || '0x' + hex2(r.nrc)) : 'Nessuna conferma (possibile blocco del Secure Gateway)');
+    } catch (err) { toast('Errore: ' + err.message); }
+    renderDiag();
+  }, `<div class="warnbox">Fallo a <b>motore spento e quadro acceso</b>. La cancellazione non ripara il guasto: se c'è ancora, il codice torna.
+    Azzera anche i monitor di prontezza: prima di una revisione servono alcuni cicli di guida. Codici "permanenti" e codici di altre centraline non vengono toccati.</div>`);
+  if (k === 'uds') {
+    b.disabled = true; b.textContent = 'Lettura…';
+    const out = [];
+    try {
+      for (const ecu of RENAULT_ECUS) {
+        const r = await exclusive(() => elm.uds(ecu.tx, ecu.rx, '1902FF', 2000)).catch(() => ({ ok: false, err: 'errore' }));
+        const codes = [];
+        if (r.ok) for (let i = 3; i + 4 <= r.data.length; i += 4) {
+          const [a, bb, c, st] = r.data.slice(i, i + 4);
+          codes.push({ code: decodeDTC(a, bb) + '-' + hex2(c), st });
+        }
+        out.push({ name: ecu.name + ' (' + ecu.tx + ')', state: r.ok ? 'ok' : r.nrc ? 'rifiuta: ' + (NRC[r.nrc] || hex2(r.nrc)) : 'non risponde', codes });
+      }
+      await exclusive(() => elm.home());
+    } catch (err) { toast('Errore: ' + err.message); }
+    S.diag.uds = out; renderDiag();
+  }
+});
+
+/* ---------- Renault Lab ---------- */
+const ecuOpts = sel => RENAULT_ECUS.map((e, i) => `<option value="${i}" ${sel === i ? 'selected' : ''}>${esc(e.name)} · ${e.tx}/${e.rx}</option>`).join('');
+function interp(d) {
+  if (!d.length) return '';
+  const a = d[0], parts = [`A=${a}`, `A−40=${a - 40}`];
+  if (d.length >= 2) { const u = d[0] * 256 + d[1]; parts.push(`A·256+B=${u}`, `÷10=${nf(1).format(u / 10)}`); }
+  const asc = d.every(x => x >= 32 && x < 127) && d.length > 2 ? ' · "' + String.fromCharCode(...d) + '"' : '';
+  return parts.join(' · ') + asc;
+}
+const hexStr = d => d.map(hex2).join(' ');
+function renderLab() {
+  const L = S.lab, on = S.status === 'on', sc = L.scan;
+  $('#lab').innerHTML = `
+    <h1 class="h1">Renault Lab</h1>
+    <p class="sub">Strumenti per i parametri proprietari Renault/Dacia (servizio UDS 22). Solo lettura: nessuna scrittura né codifica.</p>
+    ${S.demo ? '<p class="warnbox">Modalità demo: centraline e DID qui sotto sono simulati e <b>non</b> corrispondono a quelli reali della tua auto.</p>' : ''}
+    <div class="box"><h3>Centraline presenti</h3>
+      <p>Interroga gli indirizzi CAN tipici Renault e legge il codice ricambio. Gli indirizzi sono quelli usati comunemente sulle Renault/Dacia: la tua auto può averne di diversi.</p>
+      <button class="btn" data-l="ecus" ${on ? '' : 'disabled'}>Scansiona</button>
+      ${Object.keys(L.ecus).length ? `<table style="margin-top:10px"><tr><th>Centralina</th><th>Indirizzi</th><th>Stato</th></tr>${RENAULT_ECUS.map(e => { const r = L.ecus[e.tx]; return r ? `<tr><td>${esc(e.name)}${r.pn ? '<br><span class="mono">' + esc(r.pn) + '</span>' : ''}</td><td class="mono">${e.tx}/${e.rx}</td><td><span class="tag ${r.st === 'risponde' ? 'ok' : 'no'}">${esc(r.st)}</span></td></tr>` : ''; }).join('')}</table>` : ''}
+    </div>
+    <div class="box"><h3>Identificazione</h3>
+      <div class="row" style="flex-wrap:nowrap"><select id="idEcu">${ecuOpts(L.idSel || 0)}</select><button class="btn" data-l="ids" ${on ? '' : 'disabled'}>Leggi</button></div>
+      ${L.ids ? `<dl class="kv">${L.ids.map(x => `<dt>${esc(x.name)} <span class="mono">${hex4(x.did)}</span></dt><dd class="mono">${esc(x.v)}</dd>`).join('')}</dl>` : ''}
+    </div>
+    <div class="box"><h3>Esploratore DID</h3>
+      <p>Prova una serie di identificatori e mostra quelli che rispondono. Fallo <b>a veicolo fermo</b> (motore al minimo o quadro acceso). Poi usa "Monitora" e cambia una condizione (accelera da fermo, accendi i fari, passa a GPL…) per capire quale byte si muove.</p>
+      <label class="f" for="exEcu">Centralina</label><select id="exEcu">${ecuOpts(L.exSel || 0)}</select>
+      <div class="three"><div><label class="f" for="exSvc">Servizio</label><select id="exSvc"><option value="22">22 (UDS)</option><option value="21" ${L.exSvc === '21' ? 'selected' : ''}>21 (KWP)</option></select></div>
+      <div><label class="f" for="exFrom">Da (hex)</label><input id="exFrom" class="mono" value="${esc(L.exFrom || '2000')}" autocapitalize="characters"></div>
+      <div><label class="f" for="exTo">A (hex)</label><input id="exTo" class="mono" value="${esc(L.exTo || '20FF')}" autocapitalize="characters"></div></div>
+      <label class="f" for="exSes">Sessione diagnostica prima della scansione</label><select id="exSes"><option value="">Nessuna (predefinita)</option>
+        <option value="10C0" ${L.exSes === '10C0' ? 'selected' : ''}>10C0 (estesa Renault)</option><option value="1003" ${L.exSes === '1003' ? 'selected' : ''}>1003 (estesa UDS)</option></select>
+      <div class="row" style="margin-top:12px">${sc && sc.run ? '<button class="btn bad" data-l="stop">Ferma</button>' : `<button class="btn" data-l="scan" ${on ? '' : 'disabled'}>Avvia scansione</button>`}
+      <button class="btn sec" data-l="clr">Pulisci risultati</button></div>
+      ${sc ? `<div class="prog"><i style="width:${(sc.done / sc.total * 100).toFixed(1)}%"></i></div><p class="note" id="exInfo">${sc.done} di ${sc.total} · ${L.found.length} rispondono${sc.deny ? ' · ' + sc.deny + ' rifiutati' : ''}${sc.run ? '' : ' · finita'}</p>` : ''}
+      ${L.found.length ? `<table style="margin-top:8px"><tr><th>DID</th><th>Risposta</th><th></th></tr>${L.found.map((f, i) => `<tr><td class="mono">${esc(f.ecu.tx)}<br>${esc(f.req)}</td>
+        <td><span class="mono">${hexStr(f.data)}</span><br><span class="note" style="margin:0">${esc(interp(f.data))}</span></td>
+        <td><button class="chip" data-l="mon" data-i="${i}">Monitora</button><br><button class="chip" data-l="mk" data-i="${i}" style="margin-top:4px">Crea PID</button></td></tr>`).join('')}</table>` : ''}
+    </div>
+    <div class="box"><h3>Monitor DID</h3>
+      <p>Rilegge di continuo i DID scelti ed evidenzia i byte che cambiano.</p>
+      <div id="monList">${L.mon.length ? L.mon.map((m, i) => `<div class="cl"><div><b class="mono">${esc(m.ecu.tx)} · ${esc(m.req)}</b><small class="mono" id="mv${i}">${monHTML(m)}</small></div><button class="chip bad" data-l="unmon" data-i="${i}">×</button></div>`).join('') : '<p class="note">Nessun DID monitorato.</p>'}</div>
+      ${L.mon.length ? `<div class="row" style="margin-top:8px">${L.monRun ? '<button class="btn bad" data-l="monstop">Ferma</button>' : `<button class="btn" data-l="monstart" ${on ? '' : 'disabled'}>Avvia monitor</button>`}</div>` : ''}
+    </div>
+    <div class="box"><h3>PID personalizzati</h3>
+      <p>Parametri letti con richieste proprietarie e una formula (A, B, C… sono i byte della risposta, come in Torque). Appaiono nella dashboard come gli altri.</p>
+      ${S.customs.map((c, i) => `<div class="cl"><div><b>${esc(c.name)}</b><small class="mono">${esc(c.tx)} · ${esc(c.req)} · ${esc(c.formula)} ${esc(c.unit)}</small></div><div class="row" style="flex-wrap:nowrap"><button class="chip" data-l="ced" data-i="${i}">Modifica</button><button class="chip" data-l="cadd" data-i="${i}">+ Dash</button></div></div>`).join('') || '<p class="note">Nessun PID personalizzato.</p>'}
+      <div class="row" style="margin-top:10px"><button class="btn" data-l="cnew">Nuovo PID</button></div>
+    </div>
+    <div class="box"><h3>Terminale</h3>
+      <p>Invia comandi AT o richieste OBD/UDS di lettura alla centralina selezionata. Scritture, routine, reset e accesso di sicurezza sono bloccati.</p>
+      <select id="tEcu">${ecuOpts(L.tSel || 0)}</select>
+      <div class="row" style="flex-wrap:nowrap;margin-top:8px"><input id="tCmd" class="mono" placeholder="es. 22F190 oppure ATRV" autocapitalize="characters" autocomplete="off"><button class="btn" data-l="send" ${on ? '' : 'disabled'}>Invia</button></div>
+    </div>
+    <div class="box"><h3>Registro comunicazione</h3>
+      <div class="row"><button class="btn sec" data-l="logcopy">Copia registro</button><button class="btn sec" data-l="logclr">Svuota</button></div>
+      <div class="log" id="logBox"></div></div>`;
+  paintLog();
+}
+function monHTML(m) {
+  if (!m.cur) return m.err ? esc(m.err) : 'in attesa…';
+  return m.cur.map((b, i) => `<span class="${m.chg && m.chg[i] > Date.now() ? 'chg' : ''}">${hex2(b)}</span>`).join(' ') + (m.cur.length ? ' · ' + esc(interp(m.cur)) : '');
+}
+let logT = 0;
+function scheduleLog() { if (logT) return; logT = setTimeout(() => { logT = 0; paintLog(); }, 400); }
+function paintLog() {
+  const el = $('#logBox'); if (!el) return;
+  el.innerHTML = S.logs.slice(-160).map(l => `<span class="${l.d === 'tx' ? 'tx' : l.d === 'err' ? 'err' : ''}">${l.d === 'tx' ? '› ' : l.d === 'err' ? '! ' : l.d === 'info' ? '· ' : '‹ '}${esc(l.s)}</span>`).join('\n');
+  el.scrollTop = el.scrollHeight;
+}
+function labVals() {
+  const L = S.lab, g = id => $('#' + id);
+  if (g('exEcu')) { L.exSel = +g('exEcu').value; L.exSvc = g('exSvc').value; L.exFrom = g('exFrom').value.trim().toUpperCase(); L.exTo = g('exTo').value.trim().toUpperCase(); L.exSes = g('exSes').value; }
+  if (g('idEcu')) L.idSel = +g('idEcu').value;
+  if (g('tEcu')) L.tSel = +g('tEcu').value;
+}
+$('#lab').addEventListener('click', async e => {
+  const b = e.target.closest('[data-l]'); if (!b) return;
+  labVals();
+  const k = b.dataset.l, L = S.lab, elm = S.elm, i = +b.dataset.i;
+  if (k === 'logcopy') return copyText(S.logs.map(l => new Date(l.t).toLocaleTimeString('it-IT') + ' ' + l.d + ' ' + l.s).join('\n'), 'Registro copiato');
+  if (k === 'logclr') { S.logs = []; return paintLog(); }
+  if (k === 'clr') { L.found = []; L.scan = null; return renderLab(); }
+  if (k === 'cnew') return editCustom(null);
+  if (k === 'ced') return editCustom(S.customs[i]);
+  if (k === 'cadd') return addCustomToDash(S.customs[i]);
+  if (k === 'unmon') { L.mon.splice(i, 1); return renderLab(); }
+  if (k === 'mon') { const f = L.found[i]; if (!L.mon.some(m => m.req === f.req && m.ecu.tx === f.ecu.tx)) L.mon.push({ ecu: f.ecu, req: f.req }); renderLab(); return; }
+  if (k === 'mk') { const f = L.found[i]; return editCustom({ name: 'DID ' + f.req.slice(2), unit: '', tx: f.ecu.tx, rx: f.ecu.rx, req: f.req, formula: f.data.length > 1 ? 'A*256+B' : 'A', min: 0, max: 255, dec: 0, every: 1000 }, true); }
+  if (k === 'stop') { if (L.scan) L.scan.run = false; return; }
+  if (k === 'monstop') { L.monRun = false; return renderLab(); }
+  if (!elm) return toast('Prima collega l\'adattatore');
+  if (k === 'ecus') {
+    b.disabled = true; b.textContent = 'Scansione…'; L.ecus = {};
+    for (const ecu of RENAULT_ECUS) {
+      const r = await exclusive(() => elm.uds(ecu.tx, ecu.rx, '22F187', 1500)).catch(() => ({ ok: false }));
+      L.ecus[ecu.tx] = r.ok ? { st: 'risponde', pn: String.fromCharCode(...r.data.slice(3).filter(x => x >= 32 && x < 127)) }
+        : r.nrc ? { st: 'rifiuta (' + (NRC[r.nrc] || hex2(r.nrc)) + ')' } : { st: 'non risponde' };
+      if (!r.ok && r.nrc) L.ecus[ecu.tx].st = r.nrc === 0x31 ? 'risponde' : L.ecus[ecu.tx].st;
+    }
+    await exclusive(() => elm.home()); renderLab();
+  }
+  if (k === 'ids') {
+    const ecu = RENAULT_ECUS[L.idSel || 0]; L.ids = [];
+    b.disabled = true;
+    for (const x of UDS_IDS) {
+      const r = await exclusive(() => elm.uds(ecu.tx, ecu.rx, '22' + hex4(x.did), 1500)).catch(() => ({ ok: false }));
+      const d = r.ok ? r.data.slice(3) : null;
+      L.ids.push({ did: x.did, name: x.name, v: d ? (d.every(c => c >= 32 && c < 127) ? String.fromCharCode(...d).trim() : hexStr(d)) : (r.nrc ? NRC[r.nrc] || 'NRC ' + hex2(r.nrc) : 'nessuna risposta') });
+    }
+    await exclusive(() => elm.home()); renderLab();
+  }
+  if (k === 'scan') {
+    const ecu = RENAULT_ECUS[L.exSel || 0], svc = L.exSvc || '22';
+    const from = parseInt(L.exFrom, 16), to = parseInt(L.exTo, 16);
+    const max = svc === '22' ? 0xFFFF : 0xFF;
+    if (isNaN(from) || isNaN(to) || to < from || to > max) return toast('Intervallo non valido');
+    if (to - from > 4095) return toast('Massimo 4096 identificatori per scansione');
+    L.scan = { run: true, done: 0, total: to - from + 1, deny: 0 }; renderLab();
+    if (L.exSes) await exclusive(() => elm.uds(ecu.tx, ecu.rx, L.exSes, 1500)).catch(() => {});
+    let last = Date.now();
+    for (let d = from; d <= to && L.scan.run && S.elm === elm; d++) {
+      const req = svc + (svc === '22' ? hex4(d) : hex2(d));
+      const r = await exclusive(() => elm.uds(ecu.tx, ecu.rx, req, 1200)).catch(() => ({ ok: false }));
+      if (r.ok) L.found.push({ ecu, req, data: r.data.slice(req.length / 2) });
+      else if (r.nrc && ![0x31, 0x11, 0x12, 0x13].includes(r.nrc)) L.scan.deny++;
+      L.scan.done++;
+      if (Date.now() - last > 600 || r.ok) { last = Date.now(); if (S.view === 'lab' && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName)) renderLab(); }
+      if (L.exSes && L.scan.done % 40 === 0) await exclusive(() => elm.uds(ecu.tx, ecu.rx, '3E00', 800)).catch(() => {});
+    }
+    if (L.scan) L.scan.run = false;
+    await exclusive(() => elm.home()).catch(() => {});
+    renderLab(); toast('Scansione finita: ' + L.found.length + ' DID rispondono');
+  }
+  if (k === 'monstart') {
+    L.monRun = true; renderLab();
+    while (L.monRun && S.elm === elm && S.view === 'lab') {
+      for (const [j, m] of L.mon.entries()) {
+        const r = await exclusive(() => elm.uds(m.ecu.tx, m.ecu.rx, m.req, 1500)).catch(() => ({ ok: false, err: 'errore' }));
+        if (r.ok) {
+          const d = r.data.slice(m.req.length / 2);
+          m.chg = m.chg || [];
+          if (m.cur) d.forEach((x, n) => { if (x !== m.cur[n]) m.chg[n] = Date.now() + 1500; });
+          m.cur = d; m.err = null;
+        } else m.err = r.nrc ? NRC[r.nrc] || 'NRC ' + hex2(r.nrc) : r.err || 'nessuna risposta';
+        const el = $('#mv' + j); if (el) el.innerHTML = monHTML(m);
+      }
+      await sleep(120);
+    }
+    L.monRun = false; await exclusive(() => elm.home()).catch(() => {});
+    if (S.view === 'lab') renderLab();
+  }
+  if (k === 'send') {
+    const inp = $('#tCmd'), c = inp.value.trim().toUpperCase().replace(/\s+/g, '');
+    const bad = terminalCheck(c); if (bad) return toast(bad);
+    const ecu = RENAULT_ECUS[L.tSel || 0];
+    try {
+      await exclusive(async () => {
+        if (c.startsWith('AT')) { await elm.cmd(c, 4000); elm.curHeader = null; await elm.home(); }
+        else { await elm.setEcu(ecu.tx, ecu.rx); await elm.cmd(c, 4000); await elm.home(); }
+      });
+    } catch (err) { log('err', err.message); }
+    inp.value = ''; paintLog();
+  }
+});
+$('#lab').addEventListener('keydown', e => { if (e.target.id === 'tCmd' && e.key === 'Enter') { e.preventDefault(); $('[data-l="send"]').click(); } });
+function addCustomToDash(c) {
+  let i = S.pages.findIndex(p => p.name === 'Renault'); if (i < 0) { S.pages.push({ name: 'Renault', widgets: [] }); i = S.pages.length - 1; }
+  if (!S.pages[i].widgets.some(w => w.p === c.id)) S.pages[i].widgets.push(W(c.id, 'num', 'S'));
+  save(); renderPages(); toast('Aggiunto alla pagina "Renault"');
+}
+function editCustom(c, fromScan) {
+  const isNew = !c || !c.id; c = Object.assign({ name: '', unit: '', tx: '7E0', rx: '7E8', req: '22', formula: 'A', min: 0, max: 100, dec: 0, every: 1000 }, c || {});
+  const ei = RENAULT_ECUS.findIndex(e => e.tx === c.tx);
+  sheet(isNew ? 'Nuovo PID personalizzato' : 'Modifica PID', `
+    ${fromScan ? '<p class="warnbox">Il significato del DID non è noto: dai un nome e una formula solo dopo averlo verificato col Monitor (es. confrontandolo con il quadro strumenti).</p>' : ''}
+    <label class="f" for="cn">Nome</label><input id="cn" maxlength="40" value="${esc(c.name)}" placeholder="es. Livello GPL">
+    <label class="f" for="ce">Centralina</label><select id="ce">${ecuOpts(ei < 0 ? -1 : ei)}<option value="x" ${ei < 0 ? 'selected' : ''}>Altro indirizzo…</option></select>
+    <div class="two" id="cxy" ${ei < 0 ? '' : 'hidden'}><div><label class="f" for="ctx">Header TX</label><input id="ctx" class="mono" value="${esc(c.tx)}"></div><div><label class="f" for="crx">Risposta RX</label><input id="crx" class="mono" value="${esc(c.rx)}"></div></div>
+    <div class="two"><div><label class="f" for="cr">Richiesta (hex)</label><input id="cr" class="mono" value="${esc(c.req)}" placeholder="22xxxx" autocapitalize="characters"></div>
+    <div><label class="f" for="cf">Formula</label><input id="cf" class="mono" value="${esc(c.formula)}" placeholder="A-40" autocapitalize="characters"></div></div>
+    <p class="note">Formula: A, B, C… = byte dopo l'eco della richiesta. Funzioni: S8(A), S16(A,B), U16(A,B), BIT(A,n), MIN, MAX, ABS, ROUND. Es.: A-40 · (A*256+B)/10 · BIT(A,0)</p>
+    <div class="three"><div><label class="f" for="cu">Unità</label><input id="cu" maxlength="12" value="${esc(c.unit)}"></div>
+    <div><label class="f" for="cmin">Min</label><input id="cmin" inputmode="decimal" value="${esc(c.min)}"></div><div><label class="f" for="cmax">Max</label><input id="cmax" inputmode="decimal" value="${esc(c.max)}"></div></div>
+    <div class="two"><div><label class="f" for="cd">Decimali</label><input id="cd" inputmode="numeric" value="${esc(c.dec)}"></div>
+    <div><label class="f" for="cev">Lettura ogni (ms)</label><input id="cev" inputmode="numeric" value="${esc(c.every)}"></div></div>
+    <p class="mono" id="cres" style="margin:12px 0 0;min-height:20px"></p>
+    <div class="row" style="margin-top:10px"><button class="btn sec" id="ctest">Prova</button><button class="btn" id="csave">Salva</button>${isNew ? '' : '<button class="btn bad" id="cdel">Elimina</button>'}</div>`, r => {
+    $('#ce', r).onchange = e => { $('#cxy', r).hidden = e.target.value !== 'x'; };
+    const read = () => {
+      const sel = $('#ce', r).value, ecu = sel === 'x' ? { tx: $('#ctx', r).value.trim().toUpperCase(), rx: $('#crx', r).value.trim().toUpperCase() } : RENAULT_ECUS[+sel];
+      const o = { name: $('#cn', r).value.trim(), unit: $('#cu', r).value.trim(), tx: ecu.tx, rx: ecu.rx, req: $('#cr', r).value.trim().toUpperCase().replace(/\s/g, ''),
+        formula: $('#cf', r).value.trim(), min: parseFloat($('#cmin', r).value.replace(',', '.')) || 0, max: parseFloat($('#cmax', r).value.replace(',', '.')) || 100,
+        dec: parseInt($('#cd', r).value) || 0, every: Math.max(200, parseInt($('#cev', r).value) || 1000) };
+      if (!/^[0-9A-F]{3}$|^[0-9A-F]{8}$/.test(o.tx) || (o.rx && !/^[0-9A-F]{3}$|^[0-9A-F]{8}$/.test(o.rx))) throw new Error('Indirizzi non validi (3 o 8 cifre esadecimali)');
+      if (!/^(21[0-9A-F]{2}|22[0-9A-F]{4}|01[0-9A-F]{2})$/.test(o.req)) throw new Error('Richiesta ammessa: 22xxxx, 21xx oppure 01xx');
+      compileFormula(o.formula);
+      return o;
+    };
+    $('#ctest', r).onclick = async () => {
+      const out = $('#cres', r);
+      try {
+        const o = read(); if (!S.elm) throw new Error('Collega prima l\'adattatore');
+        out.textContent = 'Lettura…';
+        const res = await exclusive(async () => { const x = await S.elm.uds(o.tx, o.rx, o.req, 1500); await S.elm.home(); return x; });
+        if (!res.ok) throw new Error(res.nrc ? 'Risposta negativa: ' + (NRC[res.nrc] || hex2(res.nrc)) : 'Nessuna risposta');
+        const bytes = res.data.slice(o.req.length / 2);
+        out.textContent = 'Byte: ' + hexStr(bytes) + ' → ' + nf(o.dec).format(compileFormula(o.formula)(bytes)) + ' ' + o.unit;
+      } catch (err) { out.textContent = err.message; }
+    };
+    $('#csave', r).onclick = () => {
+      let o; try { o = read(); } catch (err) { $('#cres', r).textContent = err.message; return; }
+      if (!o.name) { $('#cres', r).textContent = 'Serve un nome'; return; }
+      if (isNew) { o.id = nid('c'); S.customs.push(o); save(); closeSheet(); addCustomToDash(o); }
+      else { Object.assign(c, o); const k = S.customs.findIndex(x => x.id === c.id); if (k >= 0) S.customs[k] = c; save(); closeSheet(); renderPages(); }
+      renderLab();
+    };
+    if (!isNew) $('#cdel', r).onclick = () => { S.customs = S.customs.filter(x => x.id !== c.id); S.pages.forEach(p => p.widgets = p.widgets.filter(w => w.p !== c.id)); save(); closeSheet(); renderLab(); renderPages(); };
+  });
+}
+
+/* ---------- navigazione, fogli, utilità ---------- */
+$$('.tabs button').forEach(b => b.onclick = () => {
+  S.view = b.dataset.view;
+  $$('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  ['dash', 'diag', 'lab'].forEach(v => $('#view-' + v).hidden = v !== S.view);
+  $$('.dashonly').forEach(x => x.hidden = S.view !== 'dash');
+  if (S.view !== 'dash' && S.edit) { S.edit = false; renderPages(); }
+  if (S.view === 'diag') renderDiag();
+  if (S.view === 'lab') renderLab();
+  if (S.view === 'dash') requestAnimationFrame(() => { $('#pages').scrollLeft = S.cur * $('#pages').clientWidth; paint(true); });
+  window.scrollTo(0, 0);
+});
+$('#connBtn').onclick = openConnect;
+$('#setBtn').onclick = openSettings;
+function sheet(t, html, mount) {
+  const sh = $('#sheet');
+  sh.innerHTML = `<div class="sh"><h2>${esc(t)}</h2><button class="ib" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${html}`;
+  $('#shade').hidden = false; sh.scrollTop = 0;
+  if (mount) mount(sh);
+  return sh;
+}
+function closeSheet() { $('#shade').hidden = true; $('#sheet').innerHTML = ''; }
+$('#shade').addEventListener('click', e => { if (e.target.id === 'shade' || e.target.closest('[data-close]')) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#shade').hidden) closeSheet(); });
+function ask(q, okLabel, fn, extra) {
+  sheet(q, (extra || '') + `<div class="row" style="margin-top:14px"><button class="btn bad" id="askOk">${esc(okLabel)}</button><button class="btn sec" data-close>Annulla</button></div>`,
+    r => $('#askOk', r).onclick = () => { closeSheet(); fn(); });
+}
+let toastT;
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+async function copyText(txt, ok) {
+  try { await navigator.clipboard.writeText(txt); toast(ok); }
+  catch (e) { sheet('Copia manualmente', `<textarea readonly>${esc(txt)}</textarea>`, r => { const ta = $('textarea', r); ta.focus(); ta.select(); }); }
+}
+
+applyTheme(); renderPages(); renderDiag(); renderLab(); setStatus();
+
+}
+</script>
+</body>
+</html>
